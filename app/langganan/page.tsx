@@ -5,7 +5,7 @@ import { getMidtransSnapScriptUrl, isMidtransProduction } from "@/lib/midtrans";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Masjid Archive | Langganan",
+  title: "Langganan",
 };
 
 export default function LanggananPage() {
