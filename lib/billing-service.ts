@@ -182,6 +182,19 @@ export async function processMidtransNotification({
         },
       });
 
+      // Tutup otomatis order PENDING lain milik workspace ini agar banner menunggu bayar hilang bersih
+      await tx.billingOrder.updateMany({
+        where: {
+          subscriptionId: order.subscriptionId,
+          id: { not: order.id },
+          status: "PENDING",
+        },
+        data: {
+          status: "CANCELLED",
+          midtransStatus: "superseded_by_paid_order",
+        },
+      });
+
       return {
         outcome: "ACTIVATED",
         orderStatus: "PAID",

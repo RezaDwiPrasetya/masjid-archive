@@ -297,9 +297,11 @@ async function main() {
       assert.equal(subRow?.status, "STARTER");
     });
 
-    await asyncTest("14. Webhook settlement valid aktifkan Pro & duplicate webhook idempotent (tidak dobel)", async () => {
+    await asyncTest("14. Webhook settlement valid aktifkan Pro, batalkan PENDING lain & duplicate idempotent", async () => {
       const oid = `MA-SETTLE-${Date.now()}`;
+      const stalePendingId = `MA-STALE-${Date.now()}`;
       await createTestOrder(oid, 49000);
+      await createTestOrder(stalePendingId, 490000);
       const sig = computeMidtransSignature({ orderId: oid, statusCode: "200", grossAmount: "49000.00" });
       const payload = {
         order_id: oid,
@@ -318,6 +320,10 @@ async function main() {
       const sub1 = await prisma.subscription.findUnique({ where: { id: sub.id } });
       assert.equal(sub1?.status, "ACTIVE");
       const firstEnd = sub1!.currentPeriodEnd!.getTime();
+
+      // Order PENDING lain milik subscription yang sama harus otomatis CANCELLED
+      const staleRow = await prisma.billingOrder.findUnique({ where: { orderId: stalePendingId } });
+      assert.equal(staleRow?.status, "CANCELLED");
 
       // Kirim ulang webhook identik -> idempotent
       const res2 = await webhookPost(new NextRequest("http://localhost:3000/api/webhooks/midtrans", { method: "POST", body: JSON.stringify(payload) }));

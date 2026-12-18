@@ -38,9 +38,65 @@ export async function POST(request: NextRequest) {
 
   const plan = PLAN_CATALOG[body.planCode];
 
+  const SNAP_REUSE_WINDOW_MS = 23 * 60 * 60 * 1000; // 23 jam (aman sebelum expiry Snap 24 jam)
+
   try {
     const entitlement = await getWorkspaceEntitlement();
-    const orderId = generateOrderId();
+    const now = new Date();
+
+    // Cek order PENDING yang masih ada agar tidak menumpuk ganda
+    const existingPending = await prisma.billingOrder.findMany({
+      where: {
+        subscriptionId: entitlement.subscriptionId,
+        status: "PENDING",
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    const reusable = existingPending.find(
+      (o) =>
+        o.planCode === plan.code &&
+        Boolean(o.snapToken) &&
+        now.getTime() - o.createdAt.getTime() < SNAP_REUSE_WINDOW_MS
+    );
+
+    if (reusable) {
+      // Bersihkan order PENDING lain jika ada sisa ganda sebelumnya
+      const otherIds = existingPending
+        .filter((o) => o.id !== reusable.id)
+        .map((o) => o.id);
+      if (otherIds.length > 0) {
+        await prisma.billingOrder.updateMany({
+          where: { id: { in: otherIds } },
+          data: { status: "CANCELLED", midtransStatus: "superseded" },
+        });
+      }
+
+      return NextResponse.json(
+        {
+          orderId: reusable.orderId,
+          planCode: reusable.planCode,
+          grossAmount: reusable.grossAmount,
+          snapToken: reusable.snapToken,
+          redirectUrl: reusable.snapRedirectUrl,
+          reused: true,
+        },
+        { status: 200 }
+      );
+    }
+
+    // Jika ganti paket atau order lama tidak bisa dipakai ulang, batalkan PENDING lama
+    if (existingPending.length > 0) {
+      await prisma.billingOrder.updateMany({
+        where: {
+          id: { in: existingPending.map((o) => o.id) },
+          status: "PENDING",
+        },
+        data: { status: "CANCELLED", midtransStatus: "superseded" },
+      });
+    }
+
+    const orderId = generateOrderId(now);
 
     const order = await prisma.billingOrder.create({
       data: {
