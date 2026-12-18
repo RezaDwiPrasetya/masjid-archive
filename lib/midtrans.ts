@@ -219,10 +219,11 @@ export interface MidtransStatusResponse {
 
 /**
  * Mengambil status transaksi langsung dari Midtrans Core API (fallback jika webhook terlambat).
+ * Mengembalikan null jika Midtrans membalas 404 (user baru membuka popup Snap tetapi belum memilih metode bayar).
  */
 export async function getMidtransTransactionStatus(
   orderId: string
-): Promise<MidtransStatusResponse> {
+): Promise<MidtransStatusResponse | null> {
   const auth = buildMidtransBasicAuth();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
@@ -243,6 +244,10 @@ export async function getMidtransTransactionStatus(
     const data = (await response.json().catch(() => null)) as
       | (MidtransStatusResponse & { status_message?: string })
       | null;
+
+    if (response.status === 404 || data?.status_code === "404") {
+      return null;
+    }
 
     if (!response.ok || !data?.transaction_status) {
       throw new Error(

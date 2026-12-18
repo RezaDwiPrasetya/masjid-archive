@@ -185,6 +185,7 @@ export function SubscriptionClient({
   const [loading, setLoading] = React.useState(true);
   const [checkoutLoading, setCheckoutLoading] = React.useState<string | null>(null);
   const [syncingOrderId, setSyncingOrderId] = React.useState<string | null>(null);
+  const [cancellingOrderId, setCancellingOrderId] = React.useState<string | null>(null);
   const [cancelling, setCancelling] = React.useState(false);
   const [simulating, setSimulating] = React.useState<string | null>(null);
   const [banner, setBanner] = React.useState<{
@@ -317,6 +318,11 @@ export function SubscriptionClient({
           type: "success",
           text: `Pembayaran ${orderId} lunas! Paket Pro DKM sudah aktif.`,
         });
+      } else if (json.outcome === "NOT_SELECTED_YET") {
+        setBanner({
+          type: "pending",
+          text: json.message,
+        });
       } else {
         setBanner({
           type: "pending",
@@ -325,6 +331,30 @@ export function SubscriptionClient({
       }
     } finally {
       setSyncingOrderId(null);
+    }
+  };
+
+  const handleCancelPendingOrder = async (orderId: string) => {
+    setCancellingOrderId(orderId);
+    try {
+      const res = await fetch(`/api/payments/${encodeURIComponent(orderId)}/cancel`, {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setBanner({
+          type: "error",
+          text: json.error || "Gagal membatalkan order pembayaran.",
+        });
+        return;
+      }
+      await loadAll();
+      setBanner({
+        type: "pending",
+        text: `Order ${orderId} telah dibatalkan. Paket tidak berubah.`,
+      });
+    } finally {
+      setCancellingOrderId(null);
     }
   };
 
@@ -498,7 +528,7 @@ export function SubscriptionClient({
         {/* Action Feedback Banner */}
         {banner && (
           <div
-            className={`rounded-2xl border p-4 flex items-start gap-3 ${
+            className={`rounded-2xl border p-4 flex items-start justify-between gap-3 ${
               banner.type === "success"
                 ? "bg-emerald-50 border-emerald-300 text-emerald-950"
                 : banner.type === "pending"
@@ -506,14 +536,24 @@ export function SubscriptionClient({
                 : "bg-rose-50 border-rose-300 text-rose-950"
             }`}
           >
-            {banner.type === "success" ? (
-              <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
-            ) : banner.type === "pending" ? (
-              <Clock className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
-            ) : (
-              <ShieldAlert className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
-            )}
-            <p className="text-sm font-medium">{banner.text}</p>
+            <div className="flex items-start gap-3">
+              {banner.type === "success" ? (
+                <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
+              ) : banner.type === "pending" ? (
+                <Clock className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+              ) : (
+                <ShieldAlert className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+              )}
+              <p className="text-sm font-medium">{banner.text}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBanner(null)}
+              aria-label="Tutup pesan"
+              className="text-xs font-semibold opacity-60 hover:opacity-100 px-1.5 py-0.5 cursor-pointer shrink-0"
+            >
+              ✕
+            </button>
           </div>
         )}
 
@@ -531,7 +571,7 @@ export function SubscriptionClient({
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() =>
@@ -556,6 +596,15 @@ export function SubscriptionClient({
                   className={syncingOrderId === pendingOrder.orderId ? "animate-spin" : ""}
                 />
                 Cek Status
+              </button>
+              <button
+                type="button"
+                disabled={cancellingOrderId === pendingOrder.orderId}
+                onClick={() => handleCancelPendingOrder(pendingOrder.orderId)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 cursor-pointer disabled:opacity-50"
+              >
+                <XCircle size={13} />
+                {cancellingOrderId === pendingOrder.orderId ? "Membatalkan..." : "Batalkan"}
               </button>
             </div>
           </div>
@@ -789,14 +838,24 @@ export function SubscriptionClient({
                       </td>
                       <td className="py-3 text-right">
                         {o.status === "PENDING" && (
-                          <button
-                            type="button"
-                            onClick={() => handleSyncOrder(o.orderId)}
-                            disabled={syncingOrderId === o.orderId}
-                            className="text-emerald-700 hover:underline font-semibold cursor-pointer"
-                          >
-                            {syncingOrderId === o.orderId ? "Mengecek..." : "Cek Status"}
-                          </button>
+                          <div className="inline-flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => handleSyncOrder(o.orderId)}
+                              disabled={syncingOrderId === o.orderId}
+                              className="text-emerald-700 hover:underline font-semibold cursor-pointer"
+                            >
+                              {syncingOrderId === o.orderId ? "Mengecek..." : "Cek Status"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCancelPendingOrder(o.orderId)}
+                              disabled={cancellingOrderId === o.orderId}
+                              className="text-rose-600 hover:underline font-semibold cursor-pointer"
+                            >
+                              {cancellingOrderId === o.orderId ? "..." : "Batalkan"}
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>

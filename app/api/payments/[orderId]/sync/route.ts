@@ -6,6 +6,8 @@ import { prisma } from "@/lib/prisma";
 import { getMidtransTransactionStatus } from "@/lib/midtrans";
 import { processMidtransNotification } from "@/lib/billing-service";
 
+const SNAP_EXPIRY_MS = 24 * 60 * 60 * 1000; // 24 jam masa berlaku token Snap
+
 export async function POST(
   _request: NextRequest,
   { params }: { params: Promise<{ orderId: string }> }
@@ -32,6 +34,32 @@ export async function POST(
 
   try {
     const midtransStatus = await getMidtransTransactionStatus(orderId);
+
+    // User menutup popup Snap sebelum memilih metode pembayaran di Midtrans
+    if (!midtransStatus) {
+      const isOlderThan24h = Date.now() - order.createdAt.getTime() > SNAP_EXPIRY_MS;
+      if (order.status === "PENDING" && isOlderThan24h) {
+        await prisma.billingOrder.update({
+          where: { id: order.id },
+          data: { status: "EXPIRED", midtransStatus: "expire" },
+        });
+        return NextResponse.json({
+          orderId,
+          outcome: "EXPIRED",
+          orderStatus: "EXPIRED",
+          message: "Order melewati batas waktu 24 jam tanpa metode bayar dan ditandai kedaluwarsa.",
+        });
+      }
+
+      return NextResponse.json({
+        orderId,
+        outcome: "NOT_SELECTED_YET",
+        orderStatus: order.status,
+        message:
+          "Metode pembayaran belum dipilih di popup Midtrans. Klik 'Lanjutkan Bayar' untuk memilih QRIS/VA, atau klik 'Batalkan' jika tidak jadi.",
+      });
+    }
+
     const result = await processMidtransNotification({
       payload: midtransStatus,
       source: "STATUS_SYNC",
