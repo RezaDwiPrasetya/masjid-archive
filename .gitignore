@@ -53,3 +53,6 @@ prisma/dev.db
 
 # Scratch test scripts
 scratch/
+
+# Local Python virtual environment (for document tooling)
+.venv/

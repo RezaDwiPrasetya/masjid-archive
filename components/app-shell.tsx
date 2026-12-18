@@ -22,6 +22,9 @@ import {
   LogIn,
   ShieldCheck,
   CheckCircle2,
+  Crown,
+  CreditCard,
+  AlertTriangle,
 } from "lucide-react";
 import { useSession, signIn, signOut } from "next-auth/react";
 import { isStaff, isAdmin } from "@/lib/auth-guard";
@@ -57,7 +60,7 @@ export function AppShell({
   active,
 }: {
   children: React.ReactNode;
-  active: "/" | "/unggah" | "/cari" | "/pengguna" | "/dashboard" | "/donatur" | "/pengeluaran" | "/keuangan";
+  active: "/" | "/unggah" | "/cari" | "/pengguna" | "/dashboard" | "/donatur" | "/pengeluaran" | "/keuangan" | "/langganan";
 }) {
   const { data: session } = useSession();
   const pathname = usePathname();
@@ -74,6 +77,13 @@ export function AppShell({
   const [isSidebarProfileOpen, setIsSidebarProfileOpen] = React.useState(false);
   const [isSidebarNotificationOpen, setIsSidebarNotificationOpen] = React.useState(false);
   const [optimisticActive, setOptimisticActive] = React.useState<string | null>(null);
+  const [subSummary, setSubSummary] = React.useState<{
+    planCode: string;
+    effectiveStatus: string;
+    hasProAccess: boolean;
+    daysRemaining: number | null;
+    aiQuota: { used: number; limit: number; limitType: "TOTAL" | "MONTHLY" };
+  } | null>(null);
 
   // Adjust optimistic active during render when prop changes (React recommended pattern)
   const [prevActive, setPrevActive] = React.useState(active);
@@ -248,7 +258,10 @@ export function AppShell({
     { href: "/cari", label: "Cari", icon: Search }
   );
 
-  // Rute administratif /pengguna khusus Administrator sistem (ADMIN)
+  // Rute Langganan khusus Staf DKM & Manajemen Pengguna khusus ADMIN
+  if (isStaff(session)) {
+    navItems.push({ href: "/langganan", label: "Langganan", icon: CreditCard });
+  }
   if (isAdmin(session)) {
     navItems.push({ href: "/pengguna", label: "Pengguna", icon: Users });
   }
@@ -269,6 +282,38 @@ export function AppShell({
   //    membuka beranda publik menggunakan Top Navbar Terpusat Full-Width tanpa sidebar samping.
   const isStaffUser = isStaff(session);
   const showStaffSidebar = isStaffUser && active !== "/";
+
+  React.useEffect(() => {
+    if (!isStaffUser) return;
+    let activeReq = true;
+    fetch("/api/subscription", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (activeReq && json?.effectiveStatus) {
+          setSubSummary({
+            planCode: json.planCode,
+            effectiveStatus: json.effectiveStatus,
+            hasProAccess: Boolean(json.hasProAccess),
+            daysRemaining: json.daysRemaining ?? null,
+            aiQuota: json.aiQuota,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      activeReq = false;
+    };
+  }, [isStaffUser, pathname]);
+
+  const showRenewalBanner =
+    isStaffUser &&
+    active !== "/langganan" &&
+    subSummary &&
+    (subSummary.effectiveStatus === "PAST_DUE" ||
+      subSummary.effectiveStatus === "SUSPENDED" ||
+      (subSummary.effectiveStatus === "ACTIVE" &&
+        subSummary.daysRemaining !== null &&
+        subSummary.daysRemaining <= 7));
 
   return (
     <div className="min-h-screen bg-surface text-on-surface antialiased flex flex-col font-sans">
@@ -445,6 +490,19 @@ export function AppShell({
                       </div>
 
                       <div className="py-1">
+                        <Link
+                          href="/langganan"
+                          onClick={() => setIsSidebarProfileOpen(false)}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-emerald-800 transition-colors"
+                        >
+                          <span className="inline-flex items-center gap-2.5">
+                            <Crown size={15} className="text-amber-600" />
+                            <span>Paket Langganan</span>
+                          </span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                            {subSummary?.hasProAccess ? "PRO" : "STARTER"}
+                          </span>
+                        </Link>
                         {isAdmin(session) && (
                           <Link
                             href="/pengguna"
@@ -872,6 +930,19 @@ export function AppShell({
                       </div>
 
                       <div className="py-1">
+                        <Link
+                          href="/langganan"
+                          onClick={() => setIsSidebarProfileOpen(false)}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-emerald-800 transition-colors"
+                        >
+                          <span className="inline-flex items-center gap-2.5">
+                            <Crown size={15} className="text-amber-600" />
+                            <span>Paket Langganan</span>
+                          </span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                            {subSummary?.hasProAccess ? "PRO" : "STARTER"}
+                          </span>
+                        </Link>
                         {isAdmin(session) && (
                           <Link
                             href="/pengguna"
@@ -924,6 +995,36 @@ export function AppShell({
 
         {/* Page Content Body */}
         <main className="flex-1 pb-24 lg:pb-12 w-full min-w-0">
+          {showRenewalBanner && subSummary && (
+            <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-950 shadow-2xs">
+              <div className="flex items-start sm:items-center gap-2.5 text-xs">
+                <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
+                <span>
+                  {subSummary.effectiveStatus === "PAST_DUE" ? (
+                    <>
+                      <strong>Masa Aktif Pro Berakhir (Masa Tenggang 7 Hari).</strong>{" "}
+                      Segera perpanjang agar fitur AI 50/bln &amp; ekspor tahunan tetap aktif.
+                    </>
+                  ) : subSummary.effectiveStatus === "SUSPENDED" ? (
+                    <>
+                      <strong>Langganan Pro Dibekukan.</strong> Hubungi Admin atau aktifkan kembali paket di halaman Langganan.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Paket Pro berakhir dalam {subSummary.daysRemaining} hari.</strong>{" "}
+                      Perpanjang manual via QRIS / VA Bank sebelum masa aktif habis.
+                    </>
+                  )}
+                </span>
+              </div>
+              <Link
+                href="/langganan?source=renewal"
+                className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-xl bg-[#0e3824] text-white text-xs font-semibold hover:bg-emerald-900 shrink-0"
+              >
+                Perpanjang Paket Pro
+              </Link>
+            </div>
+          )}
           {children}
         </main>
       </div>

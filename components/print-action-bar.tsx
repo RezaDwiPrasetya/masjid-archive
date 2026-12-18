@@ -56,7 +56,15 @@ export function PrintActionBar({
       // Ambil berkas via fetch untuk memantau status jaringan dan menampilkan feedback visual
       const res = await fetch(pdfDownloadUrl);
       if (!res.ok) {
-        throw new Error(`Gagal menyiapkan berkas PDF (${res.status})`);
+        const errJson = await res.json().catch(() => null);
+        if (errJson?.code === "PRO_FEATURE_REQUIRED") {
+          setFeedback({
+            type: "error",
+            message: `${errJson.error} Buka menu Langganan (/langganan?source=yearly) untuk mengaktifkan Paket Pro.`,
+          });
+          return;
+        }
+        throw new Error(errJson?.error || `Gagal menyiapkan berkas PDF (${res.status})`);
       }
 
       const blob = await res.blob();

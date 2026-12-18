@@ -192,6 +192,11 @@ export function TreasuryClient({
 
       const json = await res.json();
       if (!res.ok) {
+        if (json.code === "PRO_FEATURE_REQUIRED") {
+          throw new Error(
+            `${json.error} Silakan aktifkan Paket Pro melalui menu Langganan (/langganan?source=treasury).`
+          );
+        }
         throw new Error(json.error || "Gagal mencatat mutasi internal.");
       }
 

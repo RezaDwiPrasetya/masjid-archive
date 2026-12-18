@@ -24,6 +24,7 @@ model User {
   verifiedTransactions Transaction[] @relation("VerifiedBy")
   createdTransactions  Transaction[] @relation("CreatedBy")
   createdTransfers     TreasuryTransfer[] @relation("CreatedTransfers")
+  createdBillingOrders BillingOrder[] @relation("CreatedBillingOrders")
 }
 
 model Report {
@@ -145,4 +146,56 @@ model VerificationToken {
   expires    DateTime
 
   @@unique([identifier, token])
+}
+
+// V19: Payment Gateway Midtrans & Langganan SaaS (terpisah dari Transaction kas masjid)
+model Subscription {
+  id                 String         @id @default(cuid())
+  workspaceKey       String         @unique @default("default") // "default" = Masjid Al-Luqman
+  planCode           String         @default("STARTER") // "STARTER" | "PRO_MONTHLY" | "PRO_YEARLY"
+  status             String         @default("STARTER") // "STARTER" | "ACTIVE" | "PAST_DUE" | "CANCELLED" | "EXPIRED" | "SUSPENDED"
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  gracePeriodEnd     DateTime?      // currentPeriodEnd + 7 hari
+  cancelAtPeriodEnd  Boolean        @default(false)
+  cancelledAt        DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  billingOrders      BillingOrder[]
+}
+
+model BillingOrder {
+  id              String         @id @default(cuid())
+  orderId         String         @unique
+  subscriptionId  String
+  subscription    Subscription   @relation(fields: [subscriptionId], references: [id])
+  createdById     String
+  createdBy       User           @relation("CreatedBillingOrders", fields: [createdById], references: [id])
+  planCode        String         // "PRO_MONTHLY" | "PRO_YEARLY"
+  durationDays    Int            // 30 | 365
+  grossAmount     Int            // 49000 | 490000 (IDR)
+  currency        String         @default("IDR")
+  status          String         @default("PENDING") // "PENDING" | "PAID" | "FAILED" | "CANCELLED" | "EXPIRED" | "REFUNDED"
+  midtransTxnId   String?
+  midtransStatus  String?
+  fraudStatus     String?
+  paymentType     String?
+  snapToken       String?
+  snapRedirectUrl String?
+  paidAt          DateTime?
+  appliedAt       DateTime?      // Kunci anti proses ganda (double-lock idempotency)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  events          PaymentEvent[]
+}
+
+model PaymentEvent {
+  id             String       @id @default(cuid())
+  eventKey       String       @unique // "${orderId}:${midtransStatus}:${statusCode}"
+  billingOrderId String
+  billingOrder   BillingOrder @relation(fields: [billingOrderId], references: [id])
+  source         String       // "WEBHOOK" | "STATUS_SYNC" | "DEMO_SIMULATOR" | "ADMIN_MANUAL"
+  midtransStatus String
+  rawPayload     Json
+  processedAt    DateTime     @default(now())
 }

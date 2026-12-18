@@ -15,6 +15,7 @@ const eslintConfig = defineConfig([
     "scratch/**",
     "scripts/**",
     "node_modules/**",
+    ".venv/**",
   ]),
 ]);
 

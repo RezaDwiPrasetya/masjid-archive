@@ -5,6 +5,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { isStaff } from "@/lib/auth-guard";
 import { validateUploadFiles, buildSafeStoragePath } from "@/lib/file-validation";
+import { getWorkspaceEntitlement } from "@/lib/subscription";
 
 export async function POST(
   request: NextRequest,
@@ -38,6 +39,20 @@ export async function POST(
   const validation = validateUploadFiles(rawFiles);
   if (!validation.ok) {
     return NextResponse.json({ error: validation.error }, { status: validation.status });
+  }
+
+  // Cek kuota storage paket (Starter 50 MB vs Pro 10 GB)
+  const incomingBytes = validation.validatedFiles.reduce((acc, f) => acc + f.file.size, 0);
+  const entitlement = await getWorkspaceEntitlement();
+  if (entitlement.storageQuota.usedBytes + incomingBytes > entitlement.storageQuota.limitBytes) {
+    return NextResponse.json(
+      {
+        error:
+          "Kapasitas penyimpanan paket Starter (50 MB) telah penuh. Upgrade ke Paket Pro DKM untuk kapasitas 10 GB.",
+        code: "STORAGE_LIMIT_EXCEEDED",
+      },
+      { status: 403 }
+    );
   }
 
   // Gunakan ID laporan sebagai folder prefix agar rapi

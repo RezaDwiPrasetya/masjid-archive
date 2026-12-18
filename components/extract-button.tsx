@@ -69,6 +69,7 @@ export function ExtractButton({
   const [technicalError, setTechnicalError] = useState<string | null>(null);
   const [showTechnicalError, setShowTechnicalError] = useState(false);
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
+  const [quotaUpgradeUrl, setQuotaUpgradeUrl] = useState<string | null>(null);
 
   const currentStatus = loading ? "processing" : extractionStatus;
   const badge = statusBadge[currentStatus];
@@ -95,6 +96,9 @@ export function ExtractButton({
 
       if (!res.ok) {
         setLocalError(data.error ?? "Gagal memulai ekstraksi. Silakan coba lagi.");
+        if (data.code === "AI_QUOTA_EXCEEDED") {
+          setQuotaUpgradeUrl("/langganan?source=ai-limit");
+        }
         if (data.technicalDetails) {
           setTechnicalError(data.technicalDetails);
         }
@@ -216,6 +220,18 @@ export function ExtractButton({
                 : errorMessage}
             </span>
           </div>
+
+          {quotaUpgradeUrl && (
+            <div className="pt-1">
+              <a
+                href={quotaUpgradeUrl}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0e3824] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-900"
+              >
+                <Sparkles size={12} />
+                Upgrade ke Pro DKM (50 AI/bln)
+              </a>
+            </div>
+          )}
 
           {/* Toggle Detail Masalah Teknis untuk Admin */}
           {(technicalError ||

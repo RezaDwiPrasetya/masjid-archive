@@ -494,9 +494,19 @@ export default function UnggahLaporanPage() {
 
           {/* Error submit */}
           {submitError && (
-            <div className="flex items-center gap-3 rounded-2xl border border-destructive/30 bg-destructive/10 p-4">
-              <AlertTriangle className="shrink-0 text-destructive" size={20} />
-              <p className="text-sm font-medium text-destructive">{submitError}</p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-destructive/30 bg-destructive/10 p-4">
+              <div className="flex items-center gap-3">
+                <AlertTriangle className="shrink-0 text-destructive" size={20} />
+                <p className="text-sm font-medium text-destructive">{submitError}</p>
+              </div>
+              {submitError.toLowerCase().includes("50 mb") && (
+                <Link
+                  href="/langganan?source=storage-limit"
+                  className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl bg-[#0e3824] text-white text-xs font-bold hover:bg-emerald-900 shrink-0"
+                >
+                  Upgrade Storage ke 10 GB
+                </Link>
+              )}
             </div>
           )}
 

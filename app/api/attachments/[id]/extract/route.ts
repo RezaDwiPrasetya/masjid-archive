@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { extractTransactionsFromFile } from "@/lib/extract-transactions";
 import { parseTransactionsFromExcel } from "@/lib/parse-excel-transactions";
+import { parseTransactionsFromPdf } from "@/lib/parse-pdf-transactions";
+import { getWorkspaceEntitlement } from "@/lib/subscription";
 import { isStaff } from "@/lib/auth-guard";
 import { suggestExpenseCategory, EXPENSE_CATEGORIES } from "@/lib/expense-categories";
 
@@ -80,6 +82,21 @@ export async function POST(
     // Body kosong atau bukan JSON valid, gunakan default false
   }
 
+  const previousStatus = attachment.extractionStatus;
+  const entitlement = await getWorkspaceEntitlement();
+
+  // Jika lampiran berupa foto tulisan tangan (image), langsung membutuhkan AI Vision-LLM
+  if (attachment.fileType === "image" && !entitlement.entitlements.canExtractAi) {
+    return NextResponse.json(
+      {
+        error:
+          "Kuota ekstraksi AI paket Starter telah habis. Upgrade ke Paket Pro DKM untuk kuota 50 dokumen AI/bulan.",
+        code: "AI_QUOTA_EXCEEDED",
+      },
+      { status: 403 }
+    );
+  }
+
   // 3. Tandai status processing sebelum memproses
   await prisma.attachment.update({
     where: { id },
@@ -88,14 +105,51 @@ export async function POST(
 
   try {
     // 4. Ekstraksi atau impor data sesuai jenis file
-    const { transactions, initialBalance, finalBalance, rawResponse, modelName } =
-      attachment.fileType === "excel"
-        ? await parseTransactionsFromExcel(attachment.fileUrl)
-        : await extractTransactionsFromFile(
-            attachment.fileUrl,
-            attachment.fileType,
-            attachment.report?.reportDate
+    //    - Excel: parser deterministik dulu (0 token AI), fallback Gemini jika format acak
+    //    - PDF: parser teks non-AI dulu (0 token AI), fallback Gemini jika PDF hasil scan/tulisan tangan
+    //    - Image: langsung Gemini Vision-LLM
+    let extractionResult;
+    if (attachment.fileType === "excel") {
+      extractionResult = await parseTransactionsFromExcel(attachment.fileUrl);
+    } else if (attachment.fileType === "pdf") {
+      const pdfDirectResult = await parseTransactionsFromPdf(
+        attachment.fileUrl,
+        attachment.report?.reportDate
+      ).catch(() => null);
+
+      if (pdfDirectResult) {
+        extractionResult = pdfDirectResult;
+      } else {
+        if (!entitlement.entitlements.canExtractAi) {
+          await prisma.attachment.update({
+            where: { id },
+            data: { extractionStatus: previousStatus },
+          });
+          return NextResponse.json(
+            {
+              error:
+                "PDF ini terdeteksi sebagai hasil scan/tulisan tangan dan membutuhkan AI, namun kuota AI paket Starter telah habis. Upgrade ke Paket Pro DKM.",
+              code: "AI_QUOTA_EXCEEDED",
+            },
+            { status: 403 }
           );
+        }
+        extractionResult = await extractTransactionsFromFile(
+          attachment.fileUrl,
+          attachment.fileType,
+          attachment.report?.reportDate
+        );
+      }
+    } else {
+      extractionResult = await extractTransactionsFromFile(
+        attachment.fileUrl,
+        attachment.fileType,
+        attachment.report?.reportDate
+      );
+    }
+
+    const { transactions, initialBalance, finalBalance, rawResponse, modelName } =
+      extractionResult;
 
     // 5. Simpan hasil secara atomik dalam satu transaksi DB:
     //    - Hapus Transaction lama dari attachment ini (jika replaceVerified = true, hapus semua termasuk verified; jika false, hanya hapus unverified)
@@ -115,7 +169,10 @@ export async function POST(
       prisma.transaction.createMany({
         data: transactions.map((txn) => {
           let resolvedCategory: string | null = null;
-          if (txn.type === "pengeluaran") {
+          if (
+            txn.type === "pengeluaran" &&
+            entitlement.entitlements.canAutoCategorize
+          ) {
             const validCategory =
               txn.category &&
               EXPENSE_CATEGORIES.some((c) => c.value === txn.category)

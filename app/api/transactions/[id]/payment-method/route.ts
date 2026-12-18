@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isStaff } from "@/lib/auth-guard";
+import { getWorkspaceEntitlement } from "@/lib/subscription";
 
 /**
  * PATCH /api/transactions/:id/payment-method
@@ -24,6 +25,17 @@ export async function PATCH(
   if (!isStaff(session)) {
     return NextResponse.json(
       { error: "Forbidden: Hanya staf (Admin atau Bendahara) yang berhak mengubah kanal kas transaksi" },
+      { status: 403 }
+    );
+  }
+
+  const entitlement = await getWorkspaceEntitlement();
+  if (!entitlement.entitlements.canManageTreasury) {
+    return NextResponse.json(
+      {
+        error: "Pengubahan kanal kas Tunai ↔ Bank hanya tersedia pada Paket Pro DKM.",
+        code: "PRO_FEATURE_REQUIRED",
+      },
       { status: 403 }
     );
   }

@@ -13,8 +13,12 @@ export async function proxy(request: NextRequest) {
 
   const role = (token.role as string | undefined)?.trim().toUpperCase();
 
-  // Rute /dashboard & /unggah khusus staf DKM (ADMIN atau BENDAHARA)
-  if (request.nextUrl.pathname.startsWith("/dashboard") || request.nextUrl.pathname.startsWith("/unggah")) {
+  // Rute /dashboard, /unggah, & /langganan khusus staf DKM (ADMIN atau BENDAHARA)
+  if (
+    request.nextUrl.pathname.startsWith("/dashboard") ||
+    request.nextUrl.pathname.startsWith("/unggah") ||
+    request.nextUrl.pathname.startsWith("/langganan")
+  ) {
     if (role !== "ADMIN" && role !== "BENDAHARA") {
       const forbiddenUrl = new URL("/?error=forbidden", request.url);
       return NextResponse.redirect(forbiddenUrl);
@@ -38,6 +42,8 @@ export const config = {
     "/dashboard/:path*",
     "/unggah",
     "/unggah/:path*",
+    "/langganan",
+    "/langganan/:path*",
     "/pengguna",
     "/pengguna/:path*",
   ],
