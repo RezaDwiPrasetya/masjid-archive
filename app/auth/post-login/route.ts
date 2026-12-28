@@ -4,6 +4,7 @@ import { getServerSession } from "next-auth/next";
 import { getToken } from "next-auth/jwt";
 import { authOptions } from "@/lib/auth";
 import { isStaff } from "@/lib/auth-guard";
+import { isPlatformSuperAdmin } from "@/lib/workspace-context";
 
 export const dynamic = "force-dynamic";
 
@@ -15,19 +16,28 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const session = await getServerSession(authOptions);
   let isUserStaff = isStaff(session);
+  let isSuperAdmin = isPlatformSuperAdmin(session);
 
   // Fallback membaca langsung dari token JWT jika session adapter sedang sinkronisasi
-  if (!isUserStaff) {
+  if (!isUserStaff || !isSuperAdmin) {
     const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
     const role = (token?.role as string | undefined)?.trim().toUpperCase();
+    const platformRole = (token?.platformRole as string | undefined)?.trim().toUpperCase();
     if (role === "OWNER" || role === "ADMIN" || role === "BENDAHARA") {
       isUserStaff = true;
+    }
+    if (platformRole === "SUPER_ADMIN") {
+      isSuperAdmin = true;
     }
   }
 
   const target = request.nextUrl.searchParams.get("callbackUrl");
 
-  // Jika pengguna adalah staf DKM (Bendahara / Admin), bawa langsung ke halaman unggah atau tujuan spesifik
+  if (target && target.startsWith("/superadmin") && isSuperAdmin) {
+    return NextResponse.redirect(new URL(target, request.url));
+  }
+
+  // Jika pengguna adalah staf DKM (Bendahara / Admin / Owner), bawa langsung ke dashboard atau tujuan spesifik
   if (isUserStaff) {
     if (
       target &&
@@ -37,8 +47,12 @@ export async function GET(request: NextRequest) {
     ) {
       return NextResponse.redirect(new URL(target, request.url));
     }
-    // Jika pengguna adalah staf DKM (Bendahara / Admin), bawa ke dashboard analitik atau tujuan spesifik
     return NextResponse.redirect(new URL("/dashboard", request.url));
+  }
+
+  // Jika pengguna adalah Super Admin murni tanpa keanggotaan masjid, arahkan ke panel root
+  if (isSuperAdmin) {
+    return NextResponse.redirect(new URL("/superadmin", request.url));
   }
 
   // Pengguna tanpa role staf (Jamaah / Calon Staf yang belum diverifikasi) diarahkan ke halaman status pending

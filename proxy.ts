@@ -12,6 +12,15 @@ export async function proxy(request: NextRequest) {
   }
 
   const role = (token.role as string | undefined)?.trim().toUpperCase();
+  const platformRole = (token.platformRole as string | undefined)?.trim().toUpperCase();
+
+  // Rute /superadmin khusus Administrator Platform (SUPER_ADMIN)
+  if (request.nextUrl.pathname.startsWith("/superadmin")) {
+    if (platformRole !== "SUPER_ADMIN") {
+      const forbiddenUrl = new URL("/?error=forbidden", request.url);
+      return NextResponse.redirect(forbiddenUrl);
+    }
+  }
 
   // Rute /dashboard, /unggah, & /langganan khusus staf DKM (OWNER, ADMIN, atau BENDAHARA)
   if (
@@ -51,5 +60,7 @@ export const config = {
     "/pengguna/:path*",
     "/pengaturan",
     "/pengaturan/:path*",
+    "/superadmin",
+    "/superadmin/:path*",
   ],
 };

@@ -4,6 +4,7 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/prisma";
 import { verifyEmailOtp } from "@/lib/email-otp";
+import { computeIsPlatformSuperAdmin } from "@/lib/super-admin";
 import type { Adapter } from "next-auth/adapters";
 import { DefaultSession } from "next-auth";
 
@@ -58,8 +59,16 @@ export const authOptions: NextAuthOptions = {
         const dbUser = await prisma.user.findUnique({
           where: { id: userId },
           select: {
+            email: true,
+            name: true,
+            emailVerified: true,
             platformRole: true,
             activeWorkspaceId: true,
+            accounts: {
+              where: { provider: "google" },
+              select: { id: true },
+              take: 1,
+            },
             memberships: {
               where: { workspace: { status: "ACTIVE" } },
               orderBy: { joinedAt: "asc" },
@@ -77,8 +86,19 @@ export const authOptions: NextAuthOptions = {
             (m) => m.workspaceId === dbUser.activeWorkspaceId
           ) ?? dbUser?.memberships[0];
 
+        const adminCheck = dbUser
+          ? computeIsPlatformSuperAdmin({
+              id: userId,
+              email: dbUser.email,
+              name: dbUser.name,
+              platformRole: dbUser.platformRole,
+              emailVerified: dbUser.emailVerified,
+              hasGoogleAccount: dbUser.accounts.length > 0,
+            })
+          : { isSuperAdmin: false, isEnvBootstrap: false };
+
         token.role = selected?.role ?? null;
-        token.platformRole = dbUser?.platformRole ?? null;
+        token.platformRole = adminCheck.isSuperAdmin ? "SUPER_ADMIN" : null;
         token.activeWorkspaceId = selected?.workspaceId ?? null;
         token.activeWorkspaceSlug = selected?.workspace.slug ?? null;
       }
