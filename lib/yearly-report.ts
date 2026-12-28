@@ -19,20 +19,25 @@ export interface AggregatedYearlyReportData extends YearlyReportExportData {
 }
 
 /**
- * Mengambil dan mengagregasi data kas satu tahun penuh (12 bulan)
+ * Mengambil dan mengagregasi data kas satu tahun penuh (12 bulan) milik workspaceId
  * beserta transaksi terverifikasi untuk cetak dan ekspor.
  */
 export async function getYearlyReportAggregatedData(
+  workspaceId: string,
   year: number
 ): Promise<AggregatedYearlyReportData> {
+  if (!workspaceId) {
+    throw new Error("workspaceId wajib diisi pada getYearlyReportAggregatedData.");
+  }
+
   const reports = await prisma.report.findMany({
-    where: { year },
+    where: { workspaceId, year },
     orderBy: { reportDate: "asc" },
     include: {
       attachments: {
         include: {
           transactions: {
-            where: { isVerified: true },
+            where: { workspaceId, isVerified: true },
             include: {
               donor: { select: { name: true } },
             },

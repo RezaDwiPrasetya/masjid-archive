@@ -1,23 +1,18 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { isStaff } from "@/lib/auth-guard";
 import { getWorkspaceEntitlement } from "@/lib/subscription";
+import { requireWorkspaceStaff } from "@/lib/workspace-context";
 
 export async function GET() {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM (Admin atau Bendahara) yang dapat mengakses informasi langganan." },
-      { status: 403 }
-    );
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
 
   try {
-    const entitlement = await getWorkspaceEntitlement();
+    const entitlement = await getWorkspaceEntitlement(authRes.context.workspaceId);
     return NextResponse.json(entitlement);
   } catch (err) {
     console.error("GET /api/subscription error:", err);

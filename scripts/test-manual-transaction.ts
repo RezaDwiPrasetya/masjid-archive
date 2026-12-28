@@ -107,17 +107,103 @@ function getDuplicateWarning(tx: DuplicateCandidate, verifiedPool: DuplicateCand
 
 async function main() {
   // Simpan method asli Prisma untuk restore
-  const originalAttachmentFindUnique = prisma.attachment.findUnique;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const originalUserFindUnique = (prisma.user as any).findUnique;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const originalWorkspaceFindUnique = (prisma.workspace as any).findUnique;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const originalSubscriptionFindUnique = (prisma.subscription as any).findUnique;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const originalAttachmentFindFirst = (prisma.attachment as any).findFirst;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const originalTransactionCreate = (prisma.transaction as any).create;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const originalTransactionFindUnique = (prisma.transaction as any).findUnique;
+  const originalTransactionFindFirst = (prisma.transaction as any).findFirst;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const originalTransactionUpdate = (prisma.transaction as any).update;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const originalReportFindUnique = (prisma.report as any).findUnique;
+  const originalReportFindFirst = (prisma.report as any).findFirst;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const originalTransactionFindMany = (prisma.transaction as any).findMany;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const originalAttachmentCount = (prisma.attachment as any).count;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const originalAttachmentAggregate = (prisma.attachment as any).aggregate;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const originalMemberCount = (prisma.workspaceMember as any).count;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const originalReportCount = (prisma.report as any).count;
+
+  const MOCK_WS = {
+    id: "ws-mock-f025",
+    slug: "masjid-mock-f025",
+    name: "Masjid Mock F025",
+    legalTitle: "DKM Mock F025",
+    address: null,
+    city: "Subang",
+    chairpersonName: null,
+    logoUrl: null,
+    bankAccounts: null,
+    qrisImageUrl: null,
+    showDonorNamesPublicly: true,
+    isPublicPortalEnabled: true,
+    isDemo: true,
+    status: "ACTIVE",
+  };
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (prisma.user as any).findUnique = async ({ where }: any) => {
+    const mockRole =
+      currentMockSession?.user?.id === where?.id
+        ? currentMockSession?.user?.role
+        : null;
+    if (mockRole !== "ADMIN" && mockRole !== "BENDAHARA" && mockRole !== "OWNER") {
+      return { id: where?.id, platformRole: null, activeWorkspaceId: null, memberships: [] };
+    }
+    return {
+      id: where.id,
+      platformRole: null,
+      activeWorkspaceId: MOCK_WS.id,
+      memberships: [
+        {
+          role: mockRole,
+          workspaceId: MOCK_WS.id,
+          workspace: {
+            id: MOCK_WS.id,
+            slug: MOCK_WS.slug,
+            name: MOCK_WS.name,
+            status: "ACTIVE",
+            isDemo: true,
+            showDonorNamesPublicly: true,
+            isPublicPortalEnabled: true,
+          },
+        },
+      ],
+    };
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (prisma.workspace as any).findUnique = async () => MOCK_WS;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (prisma.subscription as any).findUnique = async () => ({
+    id: "sub-mock-f025",
+    workspaceId: MOCK_WS.id,
+    workspaceKey: "mock-f025",
+    planCode: "PRO_YEARLY",
+    status: "ACTIVE",
+    currentPeriodStart: new Date("2026-01-01T00:00:00.000Z"),
+    currentPeriodEnd: new Date("2099-01-01T00:00:00.000Z"),
+    gracePeriodEnd: new Date("2099-01-08T00:00:00.000Z"),
+    cancelAtPeriodEnd: false,
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+  });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (prisma.attachment as any).count = async () => 0;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (prisma.attachment as any).aggregate = async () => ({ _sum: { fileSizeBytes: 0 } });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (prisma.workspaceMember as any).count = async () => 1;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (prisma.report as any).count = async () => 0;
 
   try {
     // -------------------------------------------------------------------------
@@ -200,9 +286,9 @@ async function main() {
     };
 
     await runTest("Attachment ID tidak ditemukan di DB -> 404 Not Found", async () => {
-      // Mock findUnique mengembalikan null (lampiran tidak ada)
+      // Mock findFirst mengembalikan null (lampiran tidak ada / beda workspace)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (prisma.attachment as any).findUnique = async () => null;
+      (prisma.attachment as any).findFirst = async () => null;
 
       const req = createPostRequest("id-lampiran-tidak-ada", {
         type: "pemasukan",
@@ -217,10 +303,11 @@ async function main() {
     });
 
     await runTest("Lampiran dengan extractionStatus bukan 'done' (processing/pending) -> 409 Conflict", async () => {
-      // Mock findUnique mengembalikan status processing
+      // Mock findFirst mengembalikan status processing
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (prisma.attachment as any).findUnique = async () => ({
+      (prisma.attachment as any).findFirst = async () => ({
         id: "att-processing-1",
+        workspaceId: MOCK_WS.id,
         reportId: "rep-1",
         fileType: "image",
         extractionStatus: "processing",
@@ -243,10 +330,11 @@ async function main() {
     // -------------------------------------------------------------------------
     console.log("\n[4] Pengujian Validasi Input Payload (POST Handler SUNGGUHAN):");
 
-    // Setup mock findUnique agar mengembalikan attachment berstatus 'done'
+    // Setup mock findFirst agar mengembalikan attachment berstatus 'done'
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (prisma.attachment as any).findUnique = async () => ({
+    (prisma.attachment as any).findFirst = async () => ({
       id: "att-done-valid",
+      workspaceId: MOCK_WS.id,
       reportId: "rep-valid-1",
       fileType: "image",
       extractionStatus: "done",
@@ -424,9 +512,9 @@ async function main() {
     console.log("\n[6] Pengujian Isolasi Transaksi Draf Manual dari Endpoint Publik:");
 
     await runTest("Draf manual TIDAK muncul di GET /api/reports/:id/transactions untuk akun Jamaah/Guest", async () => {
-      // Mock findUnique report
+      // Mock findFirst report
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (prisma.report as any).findUnique = async () => ({ id: "rep-test-pub" });
+      (prisma.report as any).findFirst = async () => ({ id: "rep-test-pub", workspaceId: MOCK_WS.id });
 
       // Mock findMany transaksi: hanya mengembalikan data sesuai filter
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -539,12 +627,13 @@ async function main() {
         expires: "2099-01-01",
       };
 
-      // Mock transaction.findUnique
+      // Mock transaction.findFirst
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (prisma.transaction as any).findUnique = async ({ where }: any) => {
-        if (where.id === "tx-manual-confirm-1") {
+      (prisma.transaction as any).findFirst = async ({ where }: any) => {
+        if (where.id === "tx-manual-confirm-1" && where.workspaceId === MOCK_WS.id) {
           return {
             id: "tx-manual-confirm-1",
+            workspaceId: MOCK_WS.id,
             type: "pemasukan",
             amount: 250000,
             description: "Infaq Subuh Hamba Allah (Manual)",
@@ -638,17 +727,32 @@ async function main() {
 
   } finally {
     // Restore method asli Prisma
-    prisma.attachment.findUnique = originalAttachmentFindUnique;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (prisma.user as any).findUnique = originalUserFindUnique;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (prisma.workspace as any).findUnique = originalWorkspaceFindUnique;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (prisma.subscription as any).findUnique = originalSubscriptionFindUnique;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (prisma.attachment as any).findFirst = originalAttachmentFindFirst;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (prisma.transaction as any).create = originalTransactionCreate;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (prisma.transaction as any).findUnique = originalTransactionFindUnique;
+    (prisma.transaction as any).findFirst = originalTransactionFindFirst;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (prisma.transaction as any).update = originalTransactionUpdate;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (prisma.report as any).findUnique = originalReportFindUnique;
+    (prisma.report as any).findFirst = originalReportFindFirst;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (prisma.transaction as any).findMany = originalTransactionFindMany;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (prisma.attachment as any).count = originalAttachmentCount;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (prisma.attachment as any).aggregate = originalAttachmentAggregate;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (prisma.workspaceMember as any).count = originalMemberCount;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (prisma.report as any).count = originalReportCount;
   }
 
   // ---------------------------------------------------------------------------

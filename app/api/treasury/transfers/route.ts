@@ -2,29 +2,22 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isStaff } from "@/lib/auth-guard";
 import { getWorkspaceEntitlement } from "@/lib/subscription";
+import { requireWorkspaceStaff } from "@/lib/workspace-context";
 
 /**
  * POST /api/treasury/transfers
- * F-033 (Issue #078): Mencatat mutasi internal kas masjid (mis. setor uang tunai ke bank atau tarik tunai dari bank).
- * Mutasi internal tidak mengubah total kekayaan kas masjid, melainkan memindahkan saldo antara brankas dan rekening bank.
- *
- * Otorisasi: Khusus Staf DKM (ADMIN / BENDAHARA)
+ * Mencatat mutasi internal kas masjid terisolasi per workspaceId.
  */
 export async function POST(request: NextRequest) {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM (Admin atau Bendahara) yang berhak mencatat mutasi kas internal" },
-      { status: 403 }
-    );
-  }
+  const { workspaceId, userId } = authRes.context;
 
-  const entitlement = await getWorkspaceEntitlement();
+  const entitlement = await getWorkspaceEntitlement(workspaceId);
   if (!entitlement.entitlements.canManageTreasury) {
     return NextResponse.json(
       {
@@ -92,12 +85,13 @@ export async function POST(request: NextRequest) {
 
   const transfer = await prisma.treasuryTransfer.create({
     data: {
+      workspaceId,
       fromAccount: from,
       toAccount: to,
       amount: body.amount,
       transferDate: parsedDate,
       description: desc,
-      createdById: session.user.id,
+      createdById: userId,
     },
     select: {
       id: true,

@@ -62,11 +62,12 @@ export function buildReportRelationFilter(period: PeriodFilter): { year?: number
 }
 
 /**
- * Ambil daftar tahun unik yang tersimpan di arsip laporan kas masjid
+ * Ambil daftar tahun unik yang tersimpan di arsip laporan kas milik workspaceId
  */
-export async function getAvailableYears(): Promise<number[]> {
+export async function getAvailableYears(workspaceId?: string): Promise<number[]> {
   try {
     const reports = await prisma.report.findMany({
+      where: workspaceId ? { workspaceId } : undefined,
       select: { year: true },
       distinct: ["year"],
       orderBy: { year: "desc" },

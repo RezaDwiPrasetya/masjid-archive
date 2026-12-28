@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { isStaff } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
 import {
   PLAN_CATALOG,
@@ -9,18 +8,15 @@ import {
   getWorkspaceEntitlement,
 } from "@/lib/subscription";
 import { createSnapTransaction, generateOrderId } from "@/lib/midtrans";
+import { requireWorkspaceAdmin } from "@/lib/workspace-context";
 
 export async function POST(request: NextRequest) {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceAdmin(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM (Admin atau Bendahara) yang dapat melakukan pembayaran." },
-      { status: 403 }
-    );
-  }
+  const { workspaceId, userId } = authRes.context;
 
   let body: { planCode?: unknown } | null = null;
   try {
@@ -41,7 +37,7 @@ export async function POST(request: NextRequest) {
   const SNAP_REUSE_WINDOW_MS = 23 * 60 * 60 * 1000; // 23 jam (aman sebelum expiry Snap 24 jam)
 
   try {
-    const entitlement = await getWorkspaceEntitlement();
+    const entitlement = await getWorkspaceEntitlement(workspaceId);
     const now = new Date();
 
     // Cek order PENDING yang masih ada agar tidak menumpuk ganda
@@ -102,7 +98,7 @@ export async function POST(request: NextRequest) {
       data: {
         orderId,
         subscriptionId: entitlement.subscriptionId,
-        createdById: session.user.id,
+        createdById: userId,
         planCode: plan.code,
         durationDays: plan.durationDays,
         grossAmount: plan.price,
@@ -117,8 +113,8 @@ export async function POST(request: NextRequest) {
         grossAmount: plan.price,
         planCode: plan.code,
         planName: plan.name,
-        customerName: session.user.name,
-        customerEmail: session.user.email,
+        customerName: session?.user?.name,
+        customerEmail: session?.user?.email,
       });
 
       const updatedOrder = await prisma.billingOrder.update({

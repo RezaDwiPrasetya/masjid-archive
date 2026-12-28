@@ -192,11 +192,13 @@ async function runTestSuite() {
     // ──────────────────────────────────────────────────────────
     console.log("\n📌 TEST GROUP 5: Baseline Cash Balance & Dashboard Reconciliation");
     const { getTreasuryBaselineCashBalance } = await import("../lib/treasury");
-    const baseline = await getTreasuryBaselineCashBalance();
+    const { getDefaultWorkspaceId } = await import("../lib/workspace-context");
+    const defaultWorkspaceId = await getDefaultWorkspaceId();
+    const baseline = await getTreasuryBaselineCashBalance(defaultWorkspaceId);
     assert("Baseline saldo kas fisik terhitung sebagai angka positif >= 0", typeof baseline === "number" && baseline >= 0);
 
     const latestReport = await prisma.report.findFirst({
-      where: { finalBalance: { not: null } },
+      where: { workspaceId: defaultWorkspaceId, finalBalance: { not: null } },
       orderBy: { reportDate: "desc" },
       select: { finalBalance: true },
     });
@@ -204,11 +206,11 @@ async function runTestSuite() {
     if (latestReport?.finalBalance) {
       const latestFinal = Number(latestReport.finalBalance);
       const totalIn = await prisma.transaction.aggregate({
-        where: { isVerified: true, type: "pemasukan", paymentMethod: { notIn: ["TRANSFER", "QRIS"] } },
+        where: { workspaceId: defaultWorkspaceId, isVerified: true, type: "pemasukan", paymentMethod: { notIn: ["TRANSFER", "QRIS"] } },
         _sum: { amount: true },
       });
       const totalOut = await prisma.transaction.aggregate({
-        where: { isVerified: true, type: "pengeluaran", paymentMethod: { notIn: ["TRANSFER", "QRIS"] } },
+        where: { workspaceId: defaultWorkspaceId, isVerified: true, type: "pengeluaran", paymentMethod: { notIn: ["TRANSFER", "QRIS"] } },
         _sum: { amount: true },
       });
       const netCashTx = Number(totalIn._sum.amount || 0) - Number(totalOut._sum.amount || 0);

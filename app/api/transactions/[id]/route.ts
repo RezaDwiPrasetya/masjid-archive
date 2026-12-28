@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isStaff } from "@/lib/auth-guard";
+import { requireWorkspaceStaff } from "@/lib/workspace-context";
 import { EXPENSE_CATEGORIES } from "@/lib/expense-categories";
 
 // PATCH /api/transactions/:id
@@ -12,19 +12,17 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM (Admin atau Bendahara) yang dapat mengedit transaksi" },
-      { status: 403 }
-    );
-  }
+  const { workspaceId } = authRes.context;
 
   const { id } = await params;
 
-  const transaction = await prisma.transaction.findUnique({ where: { id } });
+  const transaction = await prisma.transaction.findFirst({
+    where: { id, workspaceId },
+  });
   if (!transaction) {
     return NextResponse.json(
       { error: "Transaksi tidak ditemukan" },
@@ -162,19 +160,17 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM (Admin atau Bendahara) yang dapat menghapus transaksi" },
-      { status: 403 }
-    );
-  }
+  const { workspaceId } = authRes.context;
 
   const { id } = await params;
 
-  const transaction = await prisma.transaction.findUnique({ where: { id } });
+  const transaction = await prisma.transaction.findFirst({
+    where: { id, workspaceId },
+  });
   if (!transaction) {
     return NextResponse.json(
       { error: "Transaksi tidak ditemukan" },

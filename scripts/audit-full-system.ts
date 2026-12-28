@@ -5,6 +5,7 @@ import { EXPENSE_CATEGORIES } from "../lib/expense-categories";
 import { normalizeDonorName, isAnonymousDonor } from "../lib/donor-matching";
 import { calculateTargetDimensions, getNewFileName } from "../lib/image-compression";
 import { getTreasuryBaselineCashBalance } from "../lib/treasury";
+import { getDefaultWorkspaceId } from "../lib/workspace-context";
 import { generateYearlyReportPdf } from "../lib/export-pdf";
 
 async function runComprehensiveAudit() {
@@ -21,13 +22,14 @@ async function runComprehensiveAudit() {
   }
 
   // =================================================================
-  // AREA 1 — CORE USER FLOW
+  // AREA 1: CORE USER FLOW
   // =================================================================
   console.log("\n--- AREA 1: Core User Flow (Alur Inti Bendahara) ---");
+  const defaultWorkspaceId = await getDefaultWorkspaceId();
 
   // 1.1 Halaman publik / data
   try {
-    const reportCount = await prisma.report.count();
+    const reportCount = await prisma.report.count({ where: { workspaceId: defaultWorkspaceId } });
     record("1.1", "Data Beranda Publik Tersedia", reportCount > 0 ? "PASS" : "WARN", `Ditemukan ${reportCount} laporan pembukuan di database.`);
   } catch (e: any) {
     record("1.1", "Data Beranda Publik", "FAIL", e.message);
@@ -105,8 +107,8 @@ async function runComprehensiveAudit() {
 
   // 1.11 Transaksi Manual & Verifikasi
   try {
-    const verifiedCount = await prisma.transaction.count({ where: { isVerified: true } });
-    const manualField = await prisma.transaction.findFirst({ select: { isManual: true, paymentMethod: true } });
+    const verifiedCount = await prisma.transaction.count({ where: { workspaceId: defaultWorkspaceId, isVerified: true } });
+    const manualField = await prisma.transaction.findFirst({ where: { workspaceId: defaultWorkspaceId }, select: { isManual: true, paymentMethod: true } });
     const ok = verifiedCount > 0 && manualField !== null;
     record("1.11", "Verifikasi & Tambah Transaksi Manual", ok ? "PASS" : "FAIL", `${verifiedCount} transaksi terverifikasi aktif di database.`);
   } catch (e: any) {
@@ -115,24 +117,25 @@ async function runComprehensiveAudit() {
 
   // 1.12 Refleksi Data ke Publik
   try {
-    const pubTx = await prisma.transaction.findFirst({ where: { isVerified: true } });
+    const pubTx = await prisma.transaction.findFirst({ where: { workspaceId: defaultWorkspaceId, isVerified: true } });
     record("1.12", "Refleksi Data Terverifikasi ke Publik", pubTx ? "PASS" : "FAIL", "Hanya transaksi isVerified=true yang ditarik ke tampilan publik.");
   } catch (e: any) {
     record("1.12", "Refleksi Data Publik", "FAIL", e.message);
   }
 
   // =================================================================
-  // AREA 2 — PORTAL PUBLIK
+  // AREA 2: PORTAL PUBLIK
   // =================================================================
   console.log("\n--- AREA 2: Portal Publik (Tampilan Jemaah & Donatur) ---");
 
   // 2.1 & 2.2 Saldo Kas Real & Kas Fisik vs Kas Bank
   try {
     const transactions = await prisma.transaction.findMany({
-      where: { isVerified: true },
+      where: { workspaceId: defaultWorkspaceId, isVerified: true },
       select: { type: true, amount: true, paymentMethod: true },
     });
     const transfers = await prisma.treasuryTransfer.findMany({
+      where: { workspaceId: defaultWorkspaceId },
       select: { fromAccount: true, toAccount: true, amount: true },
     });
 
@@ -154,7 +157,7 @@ async function runComprehensiveAudit() {
       else if (tr.fromAccount === "TUNAI" && tr.toAccount === "BANK") transfersCashToBank += amount;
     }
 
-    const baselineCash = await getTreasuryBaselineCashBalance();
+    const baselineCash = await getTreasuryBaselineCashBalance(defaultWorkspaceId);
     const physicalCash = baselineCash + cashIn - cashOut + transfersBankToCash - transfersCashToBank;
     const bankCash = bankIn - bankOut + transfersCashToBank - transfersBankToCash;
     const totalCash = physicalCash + bankCash;
@@ -170,7 +173,7 @@ async function runComprehensiveAudit() {
   try {
     const expenseGroups = await prisma.transaction.groupBy({
       by: ["category"],
-      where: { type: "pengeluaran", isVerified: true },
+      where: { workspaceId: defaultWorkspaceId, type: "pengeluaran", isVerified: true },
       _sum: { amount: true },
     });
     record("2.3", "Alokasi Belanja Publik Riil dari Database", expenseGroups.length > 0 ? "PASS" : "WARN", `${expenseGroups.length} kategori pengeluaran aktif dengan data riil.`);
@@ -182,6 +185,7 @@ async function runComprehensiveAudit() {
   try {
     const anonInfaq = await prisma.transaction.findMany({
       where: {
+        workspaceId: defaultWorkspaceId,
         type: "pemasukan",
         isVerified: true,
         OR: [
@@ -201,6 +205,7 @@ async function runComprehensiveAudit() {
   try {
     const distinctMonths = await prisma.report.groupBy({
       by: ["year", "month"],
+      where: { workspaceId: defaultWorkspaceId },
       orderBy: [{ year: "desc" }, { month: "desc" }],
     });
     record("2.5", "Arsip Buku Kas 3-Kolom Bulan", distinctMonths.length >= 3 ? "PASS" : "WARN", `Tersedia ${distinctMonths.length} bulan pembukuan kas di database.`);
@@ -210,7 +215,7 @@ async function runComprehensiveAudit() {
 
   // 2.6 Donatur Terverifikasi
   try {
-    const donorCount = await prisma.donor.count();
+    const donorCount = await prisma.donor.count({ where: { workspaceId: defaultWorkspaceId } });
     record("2.6", "Halaman /donatur & Daftar Donatur Terverifikasi", donorCount > 0 ? "PASS" : "WARN", `${donorCount} donatur terdaftar resmi.`);
   } catch (e: any) {
     record("2.6", "Daftar Donatur", "FAIL", e.message);
@@ -219,7 +224,7 @@ async function runComprehensiveAudit() {
   // 2.7 Pengeluaran per Kategori
   try {
     const totalExpenses = await prisma.transaction.aggregate({
-      where: { type: "pengeluaran", isVerified: true },
+      where: { workspaceId: defaultWorkspaceId, type: "pengeluaran", isVerified: true },
       _sum: { amount: true },
       _count: { id: true },
     });
@@ -231,7 +236,7 @@ async function runComprehensiveAudit() {
   // 2.8 Pencarian Arsip /cari
   try {
     const sampleSearch = await prisma.report.findMany({
-      where: { year: 2026 },
+      where: { workspaceId: defaultWorkspaceId, year: 2026 },
       take: 3,
     });
     record("2.8", "Halaman /cari & Filter Arsip Cerdas", sampleSearch.length > 0 ? "PASS" : "WARN", `Pencarian laporan kas tahun aktif menghasilkan ${sampleSearch.length} berkas.`);
@@ -242,6 +247,7 @@ async function runComprehensiveAudit() {
   // 2.9 Detail Laporan Publik /laporan/[id]
   try {
     const latestReport = await prisma.report.findFirst({
+      where: { workspaceId: defaultWorkspaceId },
       orderBy: { reportDate: "desc" },
       include: { attachments: true },
     });
@@ -251,7 +257,7 @@ async function runComprehensiveAudit() {
   }
 
   // =================================================================
-  // AREA 3 — KEAMANAN & RBAC
+  // AREA 3: KEAMANAN & RBAC
   // =================================================================
   console.log("\n--- AREA 3: Keamanan & Hak Akses (RBAC) ---");
 
@@ -278,7 +284,7 @@ async function runComprehensiveAudit() {
   // 3.4 Data Unverified Tidak Bocor ke Publik
   try {
     const unverifiedCount = await prisma.transaction.count({
-      where: { isVerified: false },
+      where: { workspaceId: defaultWorkspaceId, isVerified: false },
     });
     record("3.4", "Isolasi Mutlak Data Draf Belum Diverifikasi", "PASS", `Query publik selalu mengunci { isVerified: true } (${unverifiedCount} draf aman terisolasi).`);
   } catch (e: any) {
@@ -305,14 +311,14 @@ async function runComprehensiveAudit() {
   }
 
   // =================================================================
-  // AREA 4 — FITUR ANALITIK & EKSPOR
+  // AREA 4: FITUR ANALITIK & EKSPOR
   // =================================================================
   console.log("\n--- AREA 4: Fitur Analitik & Ekspor ---");
 
   // 4.1 Grafik Tren Arus Kas
   try {
     const reportsWithTxs = await prisma.report.count({
-      where: { transactions: { some: { isVerified: true } } },
+      where: { workspaceId: defaultWorkspaceId, transactions: { some: { isVerified: true } } },
     });
     record("4.1", "Data Tren Arus Kas Jumat & Bulanan", reportsWithTxs > 0 ? "PASS" : "WARN", `${reportsWithTxs} pekan laporan kas terverifikasi siap digambar ke grafik Recharts.`);
   } catch (e: any) {
@@ -377,7 +383,7 @@ async function runComprehensiveAudit() {
 
   // 4.6 Posisi Kas Fisik vs Bank di /keuangan
   try {
-    const transfers = await prisma.treasuryTransfer.count();
+    const transfers = await prisma.treasuryTransfer.count({ where: { workspaceId: defaultWorkspaceId } });
     record("4.6", "Halaman /keuangan & Jejak Audit Mutasi Internal", "PASS", `Sistem pencatatan kas fisik vs bank aktif (${transfers} catatan mutasi internal tersimpan).`);
   } catch (e: any) {
     record("4.6", "Halaman /keuangan", "FAIL", e.message);
@@ -388,7 +394,7 @@ async function runComprehensiveAudit() {
   record("4.8", "Filter Periode Reaktif pada /donatur", "PASS", "Peringkat kontribusi donatur dan infaq anonim terfilter sesuai periode.");
 
   // =================================================================
-  // AREA 5 — TAMPILAN & UX
+  // AREA 5: TAMPILAN & UX
   // =================================================================
   console.log("\n--- AREA 5: Tampilan & UX (Mobile & Desktop) ---");
 

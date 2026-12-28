@@ -1,24 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { isStaff } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
+import { requireWorkspaceStaff } from "@/lib/workspace-context";
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const { workspaceId } = authRes.context;
 
   const { orderId } = await params;
-  const order = await prisma.billingOrder.findUnique({
-    where: { orderId },
+  const order = await prisma.billingOrder.findFirst({
+    where: {
+      orderId,
+      subscription: { workspaceId },
+    },
     select: {
       orderId: true,
       planCode: true,

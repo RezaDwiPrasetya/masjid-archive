@@ -18,6 +18,7 @@ export interface VerifiedDonation {
 
 interface QuickInfaqSearchProps {
   initialDonations: VerifiedDonation[];
+  basePath?: string;
 }
 
 function formatRupiah(amount: number): string {
@@ -29,7 +30,7 @@ function formatRupiah(amount: number): string {
   }).format(amount);
 }
 
-export function QuickInfaqSearch({ initialDonations }: QuickInfaqSearchProps) {
+export function QuickInfaqSearch({ initialDonations, basePath = "" }: QuickInfaqSearchProps) {
   const [query, setQuery] = React.useState("");
 
   const filtered = React.useMemo(() => {
@@ -134,7 +135,7 @@ export function QuickInfaqSearch({ initialDonations }: QuickInfaqSearchProps) {
                   {formatRupiah(item.amount)}
                 </span>
                 <Link
-                  href={`/laporan/${item.reportId}`}
+                  href={`${basePath}/laporan/${item.reportId}`}
                   className="text-xs text-slate-600 hover:text-emerald-800 flex items-center gap-1 border border-slate-200 rounded-xl px-2.5 py-1 bg-white hover:bg-slate-50 transition-colors shadow-2xs"
                   title="Lihat dokumen buku kas fisik laporan ini"
                 >

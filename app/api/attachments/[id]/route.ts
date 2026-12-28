@@ -3,28 +3,24 @@ import { prisma } from "@/lib/prisma";
 import { supabase } from "@/lib/supabase";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { isStaff } from "@/lib/auth-guard";
+import { requireWorkspaceStaff } from "@/lib/workspace-context";
 
 export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM (Admin atau Bendahara) yang dapat menghapus lampiran" },
-      { status: 403 }
-    );
-  }
+  const { workspaceId } = authRes.context;
 
   const { id } = await params;
 
-  // Cari attachment berdasarkan ID
-  const attachment = await prisma.attachment.findUnique({
-    where: { id },
+  // Cari attachment milik workspace aktif
+  const attachment = await prisma.attachment.findFirst({
+    where: { id, workspaceId },
   });
 
   if (!attachment) {
@@ -38,6 +34,7 @@ export async function DELETE(
   // Cek apakah ada transaksi yang sudah diverifikasi pada lampiran ini
   const verifiedTransactionsCount = await prisma.transaction.count({
     where: {
+      workspaceId,
       attachmentId: id,
       isVerified: true,
     },
@@ -83,7 +80,7 @@ export async function DELETE(
   // Hapus data dari DB secara atomik: Transaksi (unverified) dulu, baru Attachment
   try {
     await prisma.$transaction([
-      prisma.transaction.deleteMany({ where: { attachmentId: id } }),
+      prisma.transaction.deleteMany({ where: { attachmentId: id, workspaceId } }),
       prisma.attachment.delete({ where: { id } }),
     ]);
   } catch (dbError) {

@@ -3,30 +3,25 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { matchAndAssignDonor } from "@/lib/donor-service";
-import { isStaff } from "@/lib/auth-guard";
+import { requireWorkspaceStaff } from "@/lib/workspace-context";
 
 // POST /api/transactions/:id/confirm
-// Mengonfirmasi satu baris transaksi sebagai data resmi (isVerified = true)
-// V5: Menyertakan pencocokan donatur (fuzzy matching) saat transaksi dikonfirmasi
+// Mengonfirmasi satu baris transaksi milik workspace aktif sebagai data resmi (isVerified = true)
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM (Admin atau Bendahara) yang dapat mengonfirmasi transaksi" },
-      { status: 403 }
-    );
-  }
+  const { workspaceId, userId } = authRes.context;
 
   const { id } = await params;
 
-  const transaction = await prisma.transaction.findUnique({
-    where: { id },
+  const transaction = await prisma.transaction.findFirst({
+    where: { id, workspaceId },
     include: { verifiedBy: { select: { name: true } } },
   });
 
@@ -65,15 +60,15 @@ export async function POST(
       ? donorNameRawFromBody
       : transaction.donorNameRaw;
 
-  // Jalankan logika pencocokan donatur menggunakan shared service
+  // Jalankan logika pencocokan donatur terisolasi per workspaceId
   const { donorId, finalDonorNameRaw, matchingResult } =
-    await matchAndAssignDonor(transaction.type, rawInput);
+    await matchAndAssignDonor(workspaceId, transaction.type, rawInput);
 
   const confirmed = await prisma.transaction.update({
     where: { id },
     data: {
       isVerified: true,
-      verifiedById: session.user.id,
+      verifiedById: userId,
       verifiedAt: new Date(),
       donorId,
       donorNameRaw: finalDonorNameRaw,

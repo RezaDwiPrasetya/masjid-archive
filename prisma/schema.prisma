@@ -12,23 +12,106 @@ datasource db {
 }
 
 model User {
-  id                   String        @id @default(cuid())
+  id                   String             @id @default(cuid())
   name                 String?
-  email                String?       @unique
+  email                String?            @unique
   emailVerified        DateTime?
   image                String?
-  role                 String?       // "Admin" | "Guest" — dikelola manual oleh Superadmin
+  role                 String?            // Legacy single-tenant role; dipertahankan sementara s/d Clean pasca M3
+  // SaaS M1 (Expand): RBAC 2 lapis (platformRole terpisah dari WorkspaceMember.role)
+  platformRole         String?            // "SUPER_ADMIN" | null
+  activeWorkspaceId    String?            // Workspace terakhir yang dipilih user (multi-masjid)
+  memberships          WorkspaceMember[]
   accounts             Account[]
   sessions             Session[]
   reports              Report[]
-  verifiedTransactions Transaction[] @relation("VerifiedBy")
-  createdTransactions  Transaction[] @relation("CreatedBy")
+  verifiedTransactions Transaction[]      @relation("VerifiedBy")
+  createdTransactions  Transaction[]      @relation("CreatedBy")
   createdTransfers     TreasuryTransfer[] @relation("CreatedTransfers")
-  createdBillingOrders BillingOrder[] @relation("CreatedBillingOrders")
+  createdBillingOrders BillingOrder[]     @relation("CreatedBillingOrders")
+}
+
+// SaaS M1: Tenant masjid (1 row = 1 DKM / masjid)
+model Workspace {
+  id                     String             @id @default(cuid())
+  slug                   String             @unique // ex: "masjid-al-luqman", "masjid-demo"
+  name                   String             // ex: "Masjid Al-Luqman"
+  legalTitle             String?            // ex: "DEWAN KEMAKMURAN MASJID (DKM) AL-LUQMAN"
+  address                String?
+  city                   String?            // Kota tanda tangan PDF, ex: "Subang"
+  chairpersonName        String?
+  logoUrl                String?
+  bankAccounts           Json?              // [{ bankName, accountNumber, accountHolder, category, description }]
+  qrisImageUrl           String?
+  showDonorNamesPublicly Boolean            @default(true)
+  isPublicPortalEnabled  Boolean            @default(true)
+  isDemo                 Boolean            @default(false)
+  status                 String             @default("ACTIVE") // "ACTIVE" | "SUSPENDED" | "ARCHIVED"
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  members                WorkspaceMember[]
+  invites                WorkspaceInvite[]
+  reports                Report[]
+  attachments            Attachment[]
+  transactions           Transaction[]
+  donors                 Donor[]
+  treasuryTransfers      TreasuryTransfer[]
+  subscription           Subscription?
+  auditLogs              AuditLog[]
+}
+
+// SaaS M1: Keanggotaan pengurus per masjid (mendukung 1 user di >1 masjid)
+model WorkspaceMember {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        String    // "OWNER" | "ADMIN" | "BENDAHARA"
+  invitedById String?
+  joinedAt    DateTime  @default(now())
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+// SaaS M1: Undangan pengurus (Email atau Link WhatsApp manual wa.me/...)
+model WorkspaceInvite {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  tokenHash    String    @unique // SHA-256/HMAC dari token URL (token mentah tidak pernah disimpan)
+  role         String    // "ADMIN" | "BENDAHARA"
+  email        String?   // Opsional untuk undangan email; null untuk link WA manual
+  expiresAt    DateTime
+  acceptedAt   DateTime?
+  acceptedById String?
+  createdById  String
+  createdAt    DateTime  @default(now())
+
+  @@index([workspaceId])
+}
+
+// SaaS M1: Log audit ringan untuk aksi sensitif (backfill, billing, role, hapus laporan, pengaturan)
+model AuditLog {
+  id          String     @id @default(cuid())
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  actorId     String?
+  action      String
+  entityType  String
+  entityId    String?
+  metadata    Json?
+  createdAt   DateTime   @default(now())
+
+  @@index([workspaceId, createdAt])
 }
 
 model Report {
   id             String        @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
   reportDate     DateTime
   year           Int
   month          Int
@@ -41,10 +124,15 @@ model Report {
   // V4: Saldo kas mingguan — properti laporan, bukan lampiran individual
   initialBalance Decimal?      @db.Decimal(15, 2) // Saldo lalu / saldo awal pekan ini yang tertera di buku kas
   finalBalance   Decimal?      @db.Decimal(15, 2) // Saldo akhir kas yang tertera di buku kas
+
+  @@unique([workspaceId, reportDate])
+  @@index([workspaceId, year, month])
 }
 
 model Attachment {
   id                    String        @id @default(cuid())
+  workspaceId           String
+  workspace             Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
   reportId              String
   report                Report        @relation(fields: [reportId], references: [id])
   fileUrl               String
@@ -59,12 +147,16 @@ model Attachment {
   extractedAt           DateTime?     // Waktu terakhir ekstraksi dijalankan
   uploadedAt            DateTime      @default(now())
   transactions          Transaction[]
+
+  @@index([workspaceId, extractionStatus])
 }
 
 // V4: Hasil ekstraksi dari vision-LLM — satu Attachment bisa menghasilkan banyak Transaction
 // V5: Diperluas dengan donorNameRaw (nama mentah sebelum matching) dan relasi FK ke Donor
 model Transaction {
   id              String     @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
   attachmentId    String
   attachment      Attachment @relation(fields: [attachmentId], references: [id])
   reportId        String
@@ -89,28 +181,38 @@ model Transaction {
   createdBy       User?      @relation("CreatedBy", fields: [createdById], references: [id])
   // F-033: Kanal kas transaksi — "TUNAI" (kas fisik/tromol/brankas) vs "BANK" (rekening bank/QRIS)
   paymentMethod   String     @default("TUNAI")
+
+  @@index([workspaceId, isVerified, type])
 }
 
 // F-033: Mutasi internal perbendaharaan (mis. setor tunai ke bank atau tarik tunai dari bank)
 model TreasuryTransfer {
-  id           String   @id @default(cuid())
-  fromAccount  String   // "TUNAI" | "BANK"
-  toAccount    String   // "TUNAI" | "BANK"
-  amount       Decimal  @db.Decimal(15, 2)
-  transferDate DateTime @default(now())
-  description  String?  // mis. "Setor kas Jum'at ke rekening BSI" atau "Tarik tunai untuk kas kecil"
-  createdAt    DateTime @default(now())
+  id           String    @id @default(cuid())
+  workspaceId  String
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  fromAccount  String    // "TUNAI" | "BANK"
+  toAccount    String    // "TUNAI" | "BANK"
+  amount       Decimal   @db.Decimal(15, 2)
+  transferDate DateTime  @default(now())
+  description  String?   // mis. "Setor kas Jum'at ke rekening BSI" atau "Tarik tunai untuk kas kecil"
+  createdAt    DateTime  @default(now())
   createdById  String
-  createdBy    User     @relation("CreatedTransfers", fields: [createdById], references: [id])
+  createdBy    User      @relation("CreatedTransfers", fields: [createdById], references: [id])
+
+  @@index([workspaceId, transferDate])
 }
 
 // V5: Entity donatur lintas periode — satu donatur bisa muncul di banyak laporan/minggu
 model Donor {
   id             String        @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
   name           String        // Nama tampilan (canonical) — dari teks asli sebelum normalisasi
-  normalizedName String        @unique // Kunci pencocokan: lowercase, whitespace rapi, prefix gelar dihapus
+  normalizedName String        // Unik per workspace (SaaS M2 Enforce)
   contact        String?       // Diisi manual oleh pengurus jika diperlukan
   transactions   Transaction[]
+
+  @@unique([workspaceId, normalizedName])
 }
 
 model Account {
@@ -151,7 +253,9 @@ model VerificationToken {
 // V19: Payment Gateway Midtrans & Langganan SaaS (terpisah dari Transaction kas masjid)
 model Subscription {
   id                 String         @id @default(cuid())
-  workspaceKey       String         @unique @default("default") // "default" = Masjid Al-Luqman
+  workspaceId        String         @unique
+  workspace          Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  workspaceKey       String         @unique @default("default") // Legacy key; dipertahankan sementara s/d Clean pasca M3
   planCode           String         @default("STARTER") // "STARTER" | "PRO_MONTHLY" | "PRO_YEARLY"
   status             String         @default("STARTER") // "STARTER" | "ACTIVE" | "PAST_DUE" | "CANCELLED" | "EXPIRED" | "SUSPENDED"
   currentPeriodStart DateTime?

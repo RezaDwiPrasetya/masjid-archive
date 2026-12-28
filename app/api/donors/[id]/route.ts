@@ -1,25 +1,52 @@
 import { NextRequest, NextResponse } from "next/server";
+import { safeGetServerSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import {
+  resolveApiReadWorkspace,
+  getPublicArchiveCutoffDate,
+} from "@/lib/workspace-context";
+import { getWorkspaceEntitlement } from "@/lib/subscription";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/donors/:id
-// Riwayat transaksi terverifikasi milik satu donatur tertentu (F-015)
-// Akses publik — TANPA sesi NextAuth, tapi WAJIB memfilter isVerified: true
+// Riwayat transaksi terverifikasi milik satu donatur tertentu pada workspace aktif/slug
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = await params;
+    const session = await safeGetServerSession();
+    const wsRes = await resolveApiReadWorkspace(request, session);
+    if (!wsRes.ok) {
+      return NextResponse.json({ error: wsRes.error }, { status: wsRes.status });
+    }
 
-    const donor = await prisma.donor.findUnique({
-      where: { id },
+    if (!wsRes.isStaffViewer && !wsRes.workspace.showDonorNamesPublicly) {
+      return NextResponse.json(
+        { error: "Donatur tidak ditemukan" },
+        { status: 404 }
+      );
+    }
+
+    const { id } = await params;
+    const workspaceId = wsRes.workspace.id;
+    const entitlement = await getWorkspaceEntitlement(workspaceId);
+    const archiveCutoff = wsRes.isStaffViewer
+      ? null
+      : getPublicArchiveCutoffDate(entitlement.planLimits.publicArchiveMonths);
+
+    const donor = await prisma.donor.findFirst({
+      where: { id, workspaceId },
       include: {
         transactions: {
           where: {
+            workspaceId,
             isVerified: true,
             type: "pemasukan",
+            ...(archiveCutoff
+              ? { report: { workspaceId, reportDate: { gte: archiveCutoff } } }
+              : {}),
           },
           include: {
             report: {
@@ -49,7 +76,6 @@ export async function GET(
     );
 
     const history = donor.transactions.map((t) => {
-      // Gunakan transactionDate jika ada, fallback ke reportDate
       const rawDate = t.transactionDate ?? t.report.reportDate;
       const formattedDate = rawDate
         ? rawDate.toISOString().split("T")[0]

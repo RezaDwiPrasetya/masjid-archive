@@ -74,7 +74,7 @@ export function PrintActionBar({
 
       // Dapatkan nama file dari header Content-Disposition jika tersedia
       const disposition = res.headers.get("content-disposition");
-      let filename = "Laporan-Kas-Al-Luqman.pdf";
+      let filename = "Laporan-Kas-Masjid.pdf";
       if (disposition && disposition.includes("filename=")) {
         const matches = /filename="?([^"]+)"?/.exec(disposition);
         if (matches && matches[1]) {

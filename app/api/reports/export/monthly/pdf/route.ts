@@ -1,8 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
+import { safeGetServerSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { generateMonthlyReportPdf } from "@/lib/export-pdf";
+import {
+  resolveApiReadWorkspace,
+  maskDonorNameIfPrivate,
+  getPublicArchiveCutoffDate,
+} from "@/lib/workspace-context";
+import { getWorkspaceEntitlement } from "@/lib/subscription";
+import { toExportProfile } from "@/lib/workspace-profile";
 
 export async function GET(request: NextRequest) {
+  const session = await safeGetServerSession();
+  const wsRes = await resolveApiReadWorkspace(request, session);
+  if (!wsRes.ok) {
+    return NextResponse.json({ error: wsRes.error }, { status: wsRes.status });
+  }
+  const workspaceId = wsRes.workspace.id;
+  const exposeDonorNames =
+    wsRes.isStaffViewer || wsRes.workspace.showDonorNamesPublicly;
+  const entitlement = await getWorkspaceEntitlement(workspaceId);
+  const archiveCutoff = wsRes.isStaffViewer
+    ? null
+    : getPublicArchiveCutoffDate(entitlement.planLimits.publicArchiveMonths);
+
   const { searchParams } = new URL(request.url);
   const now = new Date();
   const year = parseInt(searchParams.get("year") || String(now.getFullYear()), 10);
@@ -15,18 +36,19 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // Cari semua laporan di bulan & tahun tersebut
   const reports = await prisma.report.findMany({
     where: {
+      workspaceId,
       year,
       month,
+      ...(archiveCutoff ? { reportDate: { gte: archiveCutoff } } : {}),
     },
     orderBy: { reportDate: "asc" },
     include: {
       attachments: {
         include: {
           transactions: {
-            where: { isVerified: true },
+            where: { workspaceId, isVerified: true },
             include: {
               donor: { select: { name: true } },
             },
@@ -40,7 +62,6 @@ export async function GET(request: NextRequest) {
     },
   });
 
-  // Kumpulkan transaksi terverifikasi
   const allTransactions: {
     transactionDate: Date | null;
     type: string;
@@ -64,8 +85,11 @@ export async function GET(request: NextRequest) {
           type: tx.type,
           amount: parseFloat(tx.amount.toString()),
           description: tx.description || "-",
-          donorNameRaw: tx.donorNameRaw,
-          donorNameCanonical: tx.donor?.name ?? null,
+          donorNameRaw: maskDonorNameIfPrivate(tx.donorNameRaw, exposeDonorNames),
+          donorNameCanonical: maskDonorNameIfPrivate(
+            tx.donor?.name ?? null,
+            exposeDonorNames
+          ),
           reportDate: rep.reportDate,
         });
       }
@@ -89,11 +113,14 @@ export async function GET(request: NextRequest) {
     totalIncome,
     totalExpense,
     finalBalance,
+    workspaceProfile: toExportProfile(wsRes.workspace, {
+      showWatermark: entitlement.entitlements.showWatermark,
+    }),
     transactions: allTransactions,
   });
 
   const monthPadded = String(month).padStart(2, "0");
-  const filename = `Rekap-Kas-Bulanan-Al-Luqman-${year}-${monthPadded}.pdf`;
+  const filename = `Rekap-Kas-Bulanan-${wsRes.workspace.slug}-${year}-${monthPadded}.pdf`;
 
   return new NextResponse(Buffer.from(pdfBytes), {
     status: 200,

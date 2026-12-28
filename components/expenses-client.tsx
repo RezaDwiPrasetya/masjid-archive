@@ -46,6 +46,8 @@ interface ExpensesClientProps {
   breakdown: ExpenseCategoryBreakdown[];
   transactions: ExpenseTransactionItem[];
   availableYears: number[];
+  workspaceSlug?: string;
+  basePath?: string;
 }
 
 function formatRupiah(amount: number): string {
@@ -77,6 +79,8 @@ export function ExpensesClient({
   breakdown,
   transactions,
   availableYears,
+  workspaceSlug,
+  basePath = "",
 }: ExpensesClientProps) {
   const [search, setSearch] = React.useState("");
   const [selectedCategory, setSelectedCategory] = React.useState<string | "all">("all");
@@ -111,6 +115,7 @@ export function ExpensesClient({
       setIsPeriodLoading(true);
       try {
         const params = new URLSearchParams();
+        if (workspaceSlug) params.set("slug", workspaceSlug);
         if (year !== null) params.set("year", String(year));
         if (month !== null) params.set("month", String(month));
 
@@ -139,7 +144,7 @@ export function ExpensesClient({
         setIsPeriodLoading(false);
       }
     },
-    [totalAmount, transactionCount, breakdown, transactions]
+    [totalAmount, transactionCount, breakdown, transactions, workspaceSlug]
   );
 
   // Kategori terbesar
@@ -593,7 +598,7 @@ export function ExpensesClient({
                             </td>
                             <td className="py-3.5 px-4 text-right">
                               <Link
-                                href={`/laporan/${tx.reportId}`}
+                                href={`${basePath}/laporan/${tx.reportId}`}
                                 className="inline-flex items-center gap-1 text-[11px] text-emerald-800 hover:text-emerald-950 font-medium hover:underline transition-colors"
                                 title="Buka laporan pembukuan kas terkait"
                               >
@@ -637,7 +642,7 @@ export function ExpensesClient({
                           </span>
 
                           <Link
-                            href={`/laporan/${tx.reportId}`}
+                            href={`${basePath}/laporan/${tx.reportId}`}
                             className="inline-flex items-center gap-1 text-[10px] text-emerald-800 font-medium hover:underline"
                           >
                             <FileText size={10} />

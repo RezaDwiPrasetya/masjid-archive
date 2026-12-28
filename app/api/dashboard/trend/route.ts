@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
+import { safeGetServerSession } from "@/lib/auth";
+import {
+  resolveApiReadWorkspace,
+  getPublicArchiveCutoffDate,
+} from "@/lib/workspace-context";
+import { getWorkspaceEntitlement } from "@/lib/subscription";
 
 export const dynamic = "force-dynamic";
 
@@ -82,9 +88,27 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // 3. Cek apakah ada transaksi terverifikasi di database
+    // 0. Resolusi workspace (ketat via ?slug=, atau active/default tenant)
+    const session = await safeGetServerSession();
+    const wsRes = await resolveApiReadWorkspace(request, session);
+    if (!wsRes.ok) {
+      return NextResponse.json({ error: wsRes.error }, { status: wsRes.status });
+    }
+    const workspaceId = wsRes.workspace.id;
+    const entitlement = await getWorkspaceEntitlement(workspaceId);
+    const archiveCutoff = wsRes.isStaffViewer
+      ? null
+      : getPublicArchiveCutoffDate(entitlement.planLimits.publicArchiveMonths);
+
+    // 3. Cek apakah ada transaksi terverifikasi milik workspace ini
     const verifiedTxCount = await prisma.transaction.count({
-      where: { isVerified: true },
+      where: {
+        workspaceId,
+        isVerified: true,
+        ...(archiveCutoff
+          ? { report: { workspaceId, reportDate: { gte: archiveCutoff } } }
+          : {}),
+      },
     });
 
     if (verifiedTxCount === 0) {
@@ -111,14 +135,18 @@ export async function GET(request: NextRequest) {
           endDate = new Date(Date.UTC(yearFilter, 11, 31, 23, 59, 59, 999));
         }
 
+        const rangeStart =
+          archiveCutoff && archiveCutoff > startDate ? archiveCutoff : startDate;
+
         verifiedReports = await prisma.report.findMany({
           where: {
+            workspaceId,
             reportDate: {
-              gte: startDate,
+              gte: rangeStart,
               lte: endDate,
             },
             transactions: {
-              some: { isVerified: true },
+              some: { workspaceId, isVerified: true },
             },
           },
           select: {
@@ -133,8 +161,10 @@ export async function GET(request: NextRequest) {
         // Fallback: Ambil laporan-laporan terverifikasi (maksimal periods laporan terakhir)
         verifiedReports = await prisma.report.findMany({
           where: {
+            workspaceId,
+            ...(archiveCutoff ? { reportDate: { gte: archiveCutoff } } : {}),
             transactions: {
-              some: { isVerified: true },
+              some: { workspaceId, isVerified: true },
             },
           },
           select: {
@@ -166,6 +196,7 @@ export async function GET(request: NextRequest) {
       const aggregated = await prisma.transaction.groupBy({
         by: ["reportId", "type"],
         where: {
+          workspaceId,
           isVerified: true,
           reportId: { in: reportIds },
         },
@@ -221,6 +252,8 @@ export async function GET(request: NextRequest) {
 
         const startDate = new Date(Date.UTC(yearFilter, 0, 1, 0, 0, 0, 0));
         const endDate = new Date(Date.UTC(yearFilter, 11, 31, 23, 59, 59, 999));
+        const rangeStart =
+          archiveCutoff && archiveCutoff > startDate ? archiveCutoff : startDate;
 
         const rows = await prisma.$queryRaw<TrendRow[]>`
           SELECT
@@ -229,8 +262,10 @@ export async function GET(request: NextRequest) {
             SUM(t."amount")::text AS "total"
           FROM "Transaction" t
           JOIN "Report" r ON t."reportId" = r."id"
-          WHERE t."isVerified" = true
-            AND r."reportDate" >= ${startDate}
+          WHERE t."workspaceId" = ${workspaceId}
+            AND r."workspaceId" = ${workspaceId}
+            AND t."isVerified" = true
+            AND r."reportDate" >= ${rangeStart}
             AND r."reportDate" <= ${endDate}
           GROUP BY 1, 2
           ORDER BY "period" ASC
@@ -273,15 +308,29 @@ export async function GET(request: NextRequest) {
         });
       }
 
-      // Fallback: distinct bulan dari database jika year tidak ditentukan
-      const distinctMonths = await prisma.$queryRaw<{ monthPeriod: string }[]>`
-        SELECT DISTINCT TO_CHAR(DATE_TRUNC('month', r."reportDate"), 'YYYY-MM-01') AS "monthPeriod"
-        FROM "Report" r
-        JOIN "Transaction" t ON t."reportId" = r."id"
-        WHERE t."isVerified" = true
-        ORDER BY "monthPeriod" DESC
-        LIMIT ${periods}
-      `;
+      // Fallback: distinct bulan milik workspace ini jika year tidak ditentukan
+      const distinctMonths = archiveCutoff
+        ? await prisma.$queryRaw<{ monthPeriod: string }[]>`
+            SELECT DISTINCT TO_CHAR(DATE_TRUNC('month', r."reportDate"), 'YYYY-MM-01') AS "monthPeriod"
+            FROM "Report" r
+            JOIN "Transaction" t ON t."reportId" = r."id"
+            WHERE t."workspaceId" = ${workspaceId}
+              AND r."workspaceId" = ${workspaceId}
+              AND t."isVerified" = true
+              AND r."reportDate" >= ${archiveCutoff}
+            ORDER BY "monthPeriod" DESC
+            LIMIT ${periods}
+          `
+        : await prisma.$queryRaw<{ monthPeriod: string }[]>`
+            SELECT DISTINCT TO_CHAR(DATE_TRUNC('month', r."reportDate"), 'YYYY-MM-01') AS "monthPeriod"
+            FROM "Report" r
+            JOIN "Transaction" t ON t."reportId" = r."id"
+            WHERE t."workspaceId" = ${workspaceId}
+              AND r."workspaceId" = ${workspaceId}
+              AND t."isVerified" = true
+            ORDER BY "monthPeriod" DESC
+            LIMIT ${periods}
+          `;
 
       if (distinctMonths.length === 0) {
         return NextResponse.json({
@@ -302,7 +351,9 @@ export async function GET(request: NextRequest) {
           SUM(t."amount")::text AS "total"
         FROM "Transaction" t
         JOIN "Report" r ON t."reportId" = r."id"
-        WHERE t."isVerified" = true
+        WHERE t."workspaceId" = ${workspaceId}
+          AND r."workspaceId" = ${workspaceId}
+          AND t."isVerified" = true
           AND TO_CHAR(DATE_TRUNC('month', r."reportDate"), 'YYYY-MM-01') IN (${Prisma.join(monthSlots)})
         GROUP BY 1, 2
         ORDER BY "period" ASC

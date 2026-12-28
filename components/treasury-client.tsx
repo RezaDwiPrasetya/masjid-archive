@@ -101,7 +101,7 @@ function formatRupiah(amount: number): string {
 }
 
 function formatDate(date: string | Date | null | undefined): string {
-  if (!date) return "—";
+  if (!date) return "-";
   return new Date(date).toLocaleDateString("id-ID", {
     day: "numeric",
     month: "short",
@@ -573,7 +573,7 @@ export function TreasuryClient({
                             {formatRupiah(tr.amount)}
                           </td>
                           <td className="px-4 py-3 text-xs text-on-surface-variant max-w-[280px] truncate">
-                            {tr.description || "—"}
+                            {tr.description || "-"}
                           </td>
                           <td className="px-4 py-3 text-xs text-on-surface-variant whitespace-nowrap">
                             {tr.createdBy?.name || "Staf DKM"}
@@ -670,7 +670,7 @@ export function TreasuryClient({
                           </span>
                         </td>
                         <td className="px-4 py-3 text-xs text-on-surface max-w-[260px] truncate">
-                          {tx.description || "—"}
+                          {tx.description || "-"}
                         </td>
                         <td className="px-4 py-3 text-xs text-on-surface-variant whitespace-nowrap">
                           {tx.category ? (
@@ -678,7 +678,7 @@ export function TreasuryClient({
                           ) : tx.donorName ? (
                             <span>{tx.donorName}</span>
                           ) : (
-                            "—"
+                            "-"
                           )}
                         </td>
                         <td className="px-4 py-3 text-right font-bold tabular-nums whitespace-nowrap">

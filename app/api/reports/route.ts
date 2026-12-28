@@ -3,11 +3,14 @@ import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { derivePeriod } from "@/lib/derive-period";
 import { supabase } from "@/lib/supabase";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { isStaff } from "@/lib/auth-guard";
+import { safeGetServerSession } from "@/lib/auth";
 import { validateUploadFiles, buildSafeStoragePath } from "@/lib/file-validation";
 import { getWorkspaceEntitlement } from "@/lib/subscription";
+import {
+  resolveApiReadWorkspace,
+  requireWorkspaceStaff,
+  getPublicArchiveCutoffDate,
+} from "@/lib/workspace-context";
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
@@ -15,11 +18,22 @@ export async function GET(request: NextRequest) {
   const month = Number(searchParams.get("month"));
   const keyword = searchParams.get("keyword")?.trim().toLowerCase() ?? "";
 
-  const session = await getServerSession(authOptions);
-  const staff = isStaff(session);
+  const session = await safeGetServerSession();
+  const wsRes = await resolveApiReadWorkspace(request, session);
+  if (!wsRes.ok) {
+    return NextResponse.json({ error: wsRes.error }, { status: wsRes.status });
+  }
+  const workspaceId = wsRes.workspace.id;
+  const staff = wsRes.isStaffViewer;
+  const entitlement = await getWorkspaceEntitlement(workspaceId);
+  const archiveCutoff = staff
+    ? null
+    : getPublicArchiveCutoffDate(entitlement.planLimits.publicArchiveMonths);
 
   const reports = await prisma.report.findMany({
     where: {
+      workspaceId,
+      ...(archiveCutoff ? { reportDate: { gte: archiveCutoff } } : {}),
       ...(Number.isInteger(year) && year > 0 ? { year } : {}),
       ...(Number.isInteger(month) && month > 0 ? { month } : {}),
     },
@@ -73,17 +87,12 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const session = await safeGetServerSession();
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM (Admin atau Bendahara) yang dapat mengunggah laporan" },
-      { status: 403 }
-    );
-  }
-  const uploadedById = session.user.id;
+  const { userId: uploadedById, workspaceId } = authRes.context;
 
   // ── #032 — Validasi server-side: ekstrak field ────────────────────────────
   const formData = await request.formData();
@@ -104,9 +113,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: validation.error }, { status: validation.status });
   }
 
-  // Cek kuota storage paket (Starter 50 MB vs Pro 10 GB)
+  // Cek kuota storage & batas laporan bulanan paket per workspaceId
   const incomingBytes = validation.validatedFiles.reduce((acc, f) => acc + f.file.size, 0);
-  const entitlement = await getWorkspaceEntitlement();
+  const entitlement = await getWorkspaceEntitlement(workspaceId);
+  if (!entitlement.entitlements.canCreateReport) {
+    return NextResponse.json(
+      {
+        error:
+          "Batas laporan bulanan paket Starter (2 laporan/bulan) telah tercapai. Upgrade ke Paket Pro DKM untuk unggah tanpa batas.",
+        code: "REPORT_LIMIT_EXCEEDED",
+      },
+      { status: 403 }
+    );
+  }
   if (entitlement.storageQuota.usedBytes + incomingBytes > entitlement.storageQuota.limitBytes) {
     return NextResponse.json(
       {
@@ -130,7 +149,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const existingReport = await prisma.report.findFirst({ where: { reportDate } });
+  const existingReport = await prisma.report.findFirst({
+    where: { workspaceId, reportDate },
+  });
   if (existingReport) {
     return NextResponse.json(
       { error: "Laporan untuk tanggal tersebut sudah tersimpan." },
@@ -155,7 +176,10 @@ export async function POST(request: NextRequest) {
   try {
     uploadResults = await Promise.all(
       validation.validatedFiles.map(async (item) => {
-        const { storagePath } = buildSafeStoragePath(`reports/${uploadSessionId}`, item.file.name);
+        const { storagePath } = buildSafeStoragePath(
+          `workspaces/${workspaceId}/reports/${uploadSessionId}`,
+          item.file.name
+        );
 
         const buffer = Buffer.from(await item.file.arrayBuffer());
         const { error: uploadError } = await supabase.storage
@@ -200,14 +224,15 @@ export async function POST(request: NextRequest) {
     const { year, month, weekOfMonth } = derivePeriod(reportDate);
 
     const report = await prisma.$transaction(async (tx) => {
-      // Insert Report
+      // Insert Report dengan workspaceId terisolasi
       const newReport = await tx.report.create({
-        data: { reportDate, year, month, weekOfMonth, uploadedById },
+        data: { workspaceId, reportDate, year, month, weekOfMonth, uploadedById },
       });
 
       // Insert semua Attachment sekaligus (createMany tidak perlu loop)
       await tx.attachment.createMany({
         data: uploadResults.map((result) => ({
+          workspaceId,
           reportId:         newReport.id,
           fileUrl:          result.publicUrl,
           fileType:         result.fileType,

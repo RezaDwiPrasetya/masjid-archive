@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { AppShell } from "@/components/app-shell";
 import { PageShell } from "@/components/page-shell";
 import { useSession } from "next-auth/react";
+import { isAdmin } from "@/lib/auth-guard";
 import {
   ShieldAlert,
   UserCog,
@@ -18,11 +19,12 @@ import {
   X,
   Loader2,
   Lock,
-  FileText,
   ChevronRight,
   ChevronLeft,
-  Home,
-  Crown,
+  UserPlus,
+  Copy,
+  Check,
+  MessageCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,9 +48,35 @@ type UserItem = {
   };
 };
 
+type InviteItem = {
+  id: string;
+  role: string;
+  email: string | null;
+  expiresAt: string;
+  createdAt: string;
+};
+
+type SeatUsage = {
+  used: number;
+  limit: number;
+  canAddMember: boolean;
+  planCode: string;
+};
+
 export default function PenggunaPage() {
   const { data: session, status } = useSession();
+  const userIsAdmin = isAdmin(session);
   const [users, setUsers] = useState<UserItem[]>([]);
+  const [invites, setInvites] = useState<InviteItem[]>([]);
+  const [seatUsage, setSeatUsage] = useState<SeatUsage | null>(null);
+  const [inviteRole, setInviteRole] = useState<"BENDAHARA" | "ADMIN">("BENDAHARA");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [isCreatingInvite, setIsCreatingInvite] = useState(false);
+  const [latestInvite, setLatestInvite] = useState<{
+    inviteUrl: string;
+    whatsappUrl: string;
+  } | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
   const [hasFetched, setHasFetched] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("ALL");
@@ -64,26 +92,124 @@ export default function PenggunaPage() {
     message: string;
   } | null>(null);
 
-  useEffect(() => {
-    if (session?.user?.role === "ADMIN") {
-      fetch("/api/users")
-        .then((res) => {
-          if (!res.ok) throw new Error("Unauthorized");
-          return res.json();
-        })
-        .then((data) => {
-          setUsers(data);
-          setHasFetched(true);
-        })
-        .catch((err) => {
-          console.error(err);
-          setHasFetched(true);
-        });
+  const loadInvites = useCallback(async () => {
+    try {
+      const res = await fetch("/api/workspaces/invites", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json();
+      setInvites(Array.isArray(json.invites) ? json.invites : []);
+      if (json.seatUsage) setSeatUsage(json.seatUsage);
+    } catch {
+      // Abaikan gangguan sementara pada panel undangan
     }
-  }, [session]);
+  }, []);
 
-  const loading =
-    status === "loading" || (session?.user?.role === "ADMIN" && !hasFetched);
+  useEffect(() => {
+    if (!userIsAdmin) return;
+    let active = true;
+    Promise.all([
+      fetch("/api/users").then((res) => {
+        if (!res.ok) throw new Error("Unauthorized");
+        return res.json();
+      }),
+      fetch("/api/workspaces/invites", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ])
+      .then(([userData, inviteData]) => {
+        if (!active) return;
+        setUsers(userData);
+        if (inviteData) {
+          setInvites(Array.isArray(inviteData.invites) ? inviteData.invites : []);
+          if (inviteData.seatUsage) setSeatUsage(inviteData.seatUsage);
+        }
+        setHasFetched(true);
+      })
+      .catch((err) => {
+        console.error(err);
+        if (active) setHasFetched(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [userIsAdmin]);
+
+  const loading = status === "loading" || (userIsAdmin && !hasFetched);
+
+  const handleCreateInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsCreatingInvite(true);
+    setAlertFeedback(null);
+    setLatestInvite(null);
+    try {
+      const res = await fetch("/api/workspaces/invites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role: inviteRole,
+          email: inviteEmail.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setAlertFeedback({
+          type: "error",
+          message: json.error || "Gagal membuat tautan undangan.",
+        });
+        return;
+      }
+      setLatestInvite({
+        inviteUrl: json.inviteUrl,
+        whatsappUrl: json.whatsappUrl,
+      });
+      setInviteEmail("");
+      await loadInvites();
+      setAlertFeedback({
+        type: "success",
+        message: "Tautan undangan siap. Salin atau kirim langsung lewat WhatsApp.",
+      });
+    } catch {
+      setAlertFeedback({
+        type: "error",
+        message: "Terjadi gangguan jaringan saat membuat undangan.",
+      });
+    } finally {
+      setIsCreatingInvite(false);
+    }
+  };
+
+  const handleRevokeInvite = async (id: string) => {
+    try {
+      const res = await fetch(`/api/workspaces/invites?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setInvites((prev) => prev.filter((item) => item.id !== id));
+        setAlertFeedback({
+          type: "success",
+          message: "Undangan berhasil dicabut.",
+        });
+      }
+    } catch {
+      setAlertFeedback({
+        type: "error",
+        message: "Gagal mencabut undangan.",
+      });
+    }
+  };
+
+  const handleCopyInvite = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedInvite(true);
+      setTimeout(() => setCopiedInvite(false), 2000);
+    } catch {
+      setAlertFeedback({
+        type: "error",
+        message: "Gagal menyalin tautan otomatis.",
+      });
+    }
+  };
 
   const handleRoleChange = async (userId: string, newRole: string | null) => {
     // Simpan data lama untuk revert jika gagal
@@ -169,7 +295,7 @@ export default function PenggunaPage() {
         roleFilter === "ALL"
           ? true
           : roleFilter === "ADMIN"
-          ? u.role === "ADMIN"
+          ? u.role === "ADMIN" || u.role === "OWNER"
           : roleFilter === "BENDAHARA"
           ? u.role === "BENDAHARA"
           : roleFilter === "JAMAAH"
@@ -184,7 +310,7 @@ export default function PenggunaPage() {
   const stats = useMemo(() => {
     return {
       total: users.length,
-      admin: users.filter((u) => u.role === "ADMIN").length,
+      admin: users.filter((u) => u.role === "ADMIN" || u.role === "OWNER").length,
       bendahara: users.filter((u) => u.role === "BENDAHARA").length,
       jamaah: users.filter((u) => !u.role).length,
     };
@@ -212,7 +338,7 @@ export default function PenggunaPage() {
     );
   }
 
-  if (session?.user?.role !== "ADMIN") {
+  if (!userIsAdmin) {
     return (
       <AppShell active="/pengguna">
         <PageShell>
@@ -439,6 +565,145 @@ export default function PenggunaPage() {
             </div>
           )}
 
+          {/* Panel Undang Pengurus via WhatsApp Manual */}
+          <section className="rounded-2xl border border-[#d0dbd2] bg-white p-5 sm:p-6 shadow-2xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="h-9 w-9 rounded-xl bg-[#edf2eb] text-[#0e3824] border border-[#d0dbd2] flex items-center justify-center shrink-0">
+                  <UserPlus size={18} />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-[#111a14]">
+                    Undang Pengurus via WhatsApp
+                  </h2>
+                  <p className="text-xs text-[#404c44]">
+                    Buat tautan satu kali pakai (berlaku 7 hari) dan kirim langsung lewat WhatsApp tanpa biaya tambahan.
+                  </p>
+                </div>
+              </div>
+              {seatUsage && (
+                <span className="rounded-full bg-[#edf2eb] border border-[#d0dbd2] px-3 py-1 text-xs font-bold text-[#0e3824] tabular-nums self-start sm:self-auto">
+                  Kuota {seatUsage.used}/{seatUsage.limit} pengurus ({seatUsage.planCode})
+                </span>
+              )}
+            </div>
+
+            <form
+              onSubmit={handleCreateInvite}
+              className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
+            >
+              <div className="sm:col-span-3 space-y-1">
+                <label htmlFor="invite-role" className="text-xs font-semibold text-slate-700 block">
+                  Peran
+                </label>
+                <select
+                  id="invite-role"
+                  value={inviteRole}
+                  onChange={(e) => setInviteRole(e.target.value as "BENDAHARA" | "ADMIN")}
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800"
+                >
+                  <option value="BENDAHARA">Bendahara</option>
+                  <option value="ADMIN">Admin DKM</option>
+                </select>
+              </div>
+              <div className="sm:col-span-6 space-y-1">
+                <label htmlFor="invite-email" className="text-xs font-semibold text-slate-700 block">
+                  Batasi email tertentu (opsional)
+                </label>
+                <input
+                  id="invite-email"
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="Kosongkan jika dikirim bebas via WhatsApp"
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 placeholder:text-slate-400"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <Button
+                  type="submit"
+                  disabled={isCreatingInvite || seatUsage?.canAddMember === false}
+                  className="h-10 w-full rounded-xl bg-[#0e3824] hover:bg-[#1b4d36] text-white text-xs font-bold gap-1.5 cursor-pointer"
+                >
+                  {isCreatingInvite ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />}
+                  <span>Buat Link Undangan</span>
+                </Button>
+              </div>
+            </form>
+
+            {latestInvite && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
+                <p className="text-xs font-bold text-[#0e3824]">
+                  Tautan undangan baru siap dikirim (hanya ditampilkan satu kali):
+                </p>
+                <div className="text-xs bg-white border border-emerald-200 rounded-lg px-3 py-2 break-all text-slate-800">
+                  {latestInvite.inviteUrl}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleCopyInvite(latestInvite.inviteUrl)}
+                    className="h-9 rounded-xl text-xs font-semibold bg-white border-emerald-300 text-[#0e3824] gap-1.5 cursor-pointer"
+                  >
+                    {copiedInvite ? <Check size={14} /> : <Copy size={14} />}
+                    <span>{copiedInvite ? "Tersalin" : "Salin Link"}</span>
+                  </Button>
+                  <a
+                    href={latestInvite.whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[#0e3824] hover:bg-[#1b4d36] text-white text-xs font-bold"
+                  >
+                    <MessageCircle size={14} />
+                    <span>Kirim Undangan via WhatsApp</span>
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {invites.length > 0 && (
+              <div className="pt-2 space-y-2">
+                <p className="text-xs font-semibold text-slate-500">
+                  Undangan aktif menunggu diterima ({invites.length})
+                </p>
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                  {invites.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-2.5 bg-slate-50/60 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <span className="font-bold text-slate-800">
+                          {inv.role === "ADMIN" ? "Admin DKM" : "Bendahara"}
+                        </span>
+                        <span className="text-slate-500 ml-2">
+                          {inv.email ? `(${inv.email})` : "(Terbuka 1x pakai)"}
+                        </span>
+                        <span className="text-slate-400 ml-2">
+                          Kedaluwarsa{" "}
+                          {new Date(inv.expiresAt).toLocaleDateString("id-ID", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRevokeInvite(inv.id)}
+                        className="text-xs font-semibold text-rose-600 hover:underline self-start sm:self-auto cursor-pointer"
+                      >
+                        Cabut
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
           {/* Toolbar Pencarian dan Filter (Rounded-2xl Persis Mockup) */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative flex-1">
@@ -498,7 +763,7 @@ export default function PenggunaPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {paginatedUsers.map((user) => {
-                    const isSelf = user.id === session.user.id;
+                    const isSelf = user.id === session?.user?.id;
                     const reportCount = user._count?.reports ?? 0;
                     const verifiedCount = user._count?.verifiedTransactions ?? 0;
                     const hasHistory = reportCount > 0 || verifiedCount > 0;
@@ -546,7 +811,7 @@ export default function PenggunaPage() {
                             <span className="font-medium text-slate-700">{user.email}</span>
                           ) : (
                             <div className="space-y-0.5">
-                              <span className="text-slate-400 block">—</span>
+                              <span className="text-slate-400 block">-</span>
                               <span className="italic text-[11px] text-slate-400">Tidak tertera</span>
                             </div>
                           )}
@@ -593,6 +858,9 @@ export default function PenggunaPage() {
                               <option value="">Jamaah (Read-only)</option>
                               <option value="BENDAHARA">Bendahara (Upload)</option>
                               <option value="ADMIN">Administrator</option>
+                              {(session?.user?.role === "OWNER" || user.role === "OWNER") && (
+                                <option value="OWNER">Owner DKM</option>
+                              )}
                             </select>
                           </div>
                         </td>

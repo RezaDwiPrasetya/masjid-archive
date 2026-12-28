@@ -3,30 +3,25 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { matchAndAssignDonor } from "@/lib/donor-service";
-import { isStaff } from "@/lib/auth-guard";
+import { requireWorkspaceStaff } from "@/lib/workspace-context";
 
 // PATCH /api/transactions/:id/donor
-// Mengedit nama donatur khusus pada baris transaksi yang SUDAH diverifikasi (isVerified = true) bertipe pemasukan.
-// Field amount, type, description, transactionDate, isVerified, verifiedById, verifiedAt TETAP tidak dapat diubah.
+// Mengedit nama donatur khusus pada transaksi terverifikasi milik workspace aktif.
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM (Admin atau Bendahara) yang dapat mengedit donatur transaksi" },
-      { status: 403 }
-    );
-  }
+  const { workspaceId } = authRes.context;
 
   const { id } = await params;
 
-  const transaction = await prisma.transaction.findUnique({
-    where: { id },
+  const transaction = await prisma.transaction.findFirst({
+    where: { id, workspaceId },
     include: {
       donor: { select: { id: true, name: true } },
     },
@@ -70,9 +65,9 @@ export async function PATCH(
     // Jika body bukan JSON valid, donorNameRaw tetap null
   }
 
-  // Jalankan ulang proses matching donatur menggunakan shared logic
+  // Jalankan ulang proses matching donatur terisolasi per workspaceId
   const { donorId, finalDonorNameRaw, matchingResult } =
-    await matchAndAssignDonor(transaction.type, donorNameRaw);
+    await matchAndAssignDonor(workspaceId, transaction.type, donorNameRaw);
 
   const updated = await prisma.transaction.update({
     where: { id },

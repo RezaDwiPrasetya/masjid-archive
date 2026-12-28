@@ -23,6 +23,7 @@ export interface SerializedReport {
 
 interface ArchiveReportsListProps {
   reports: SerializedReport[];
+  basePath?: string;
 }
 
 const MONTH_NAMES = [
@@ -51,7 +52,7 @@ interface MonthGroup {
   reports: SerializedReport[];
 }
 
-export function ArchiveReportsList({ reports }: ArchiveReportsListProps) {
+export function ArchiveReportsList({ reports, basePath = "" }: ArchiveReportsListProps) {
   // 1. Kelompokkan seluruh laporan berdasarkan { tahun, bulan }
   // Setiap kolom pada tampilan merepresentasikan satu bulan
   const allMonthGroups = React.useMemo(() => {
@@ -126,7 +127,7 @@ export function ArchiveReportsList({ reports }: ArchiveReportsListProps) {
     if (currentMonthColumns.length === 0) return "";
     const newest = currentMonthColumns[0].label;
     const oldest = currentMonthColumns[currentMonthColumns.length - 1].label;
-    return newest === oldest ? newest : `${newest} – ${oldest}`;
+    return newest === oldest ? newest : `${newest} - ${oldest}`;
   }, [currentMonthColumns]);
 
   return (
@@ -222,7 +223,7 @@ export function ArchiveReportsList({ reports }: ArchiveReportsListProps) {
                   return (
                     <Link
                       key={report.id}
-                      href={`/laporan/${report.id}`}
+                      href={`${basePath}/laporan/${report.id}`}
                       className="group block rounded-xl border border-slate-200/90 bg-white hover:bg-emerald-50/30 p-3.5 transition-all duration-150 shadow-2xs hover:border-emerald-600/50 hover:shadow-xs space-y-2.5"
                     >
                       <div className="flex items-start justify-between gap-2">

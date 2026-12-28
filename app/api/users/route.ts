@@ -2,40 +2,56 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isAdmin } from "@/lib/auth-guard";
+import {
+  requireWorkspaceAdmin,
+  normalizeWorkspaceRole,
+} from "@/lib/workspace-context";
 
+/**
+ * GET /api/users
+ * Daftar anggota (WorkspaceMember) khusus workspace aktif (isolasi penuh per masjid).
+ */
 export async function GET() {
   try {
     const session = await getServerSession(authOptions);
-
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const authRes = await requireWorkspaceAdmin(session);
+    if (!authRes.ok) {
+      return NextResponse.json({ error: authRes.error }, { status: authRes.status });
     }
-    if (!isAdmin(session)) {
-      return NextResponse.json(
-        { error: "Forbidden: Hanya Administrator yang dapat mengakses manajemen pengguna" },
-        { status: 403 }
-      );
-    }
+    const { workspaceId } = authRes.context;
 
-    const users = await prisma.user.findMany({
-      orderBy: {
-        name: "asc",
-      },
+    const members = await prisma.workspaceMember.findMany({
+      where: { workspaceId },
+      orderBy: [{ joinedAt: "asc" }],
       select: {
-        id: true,
-        name: true,
-        email: true,
-        image: true,
         role: true,
-        _count: {
+        joinedAt: true,
+        user: {
           select: {
-            reports: true,
-            verifiedTransactions: true,
+            id: true,
+            name: true,
+            email: true,
+            image: true,
+            _count: {
+              select: {
+                reports: { where: { workspaceId } },
+                verifiedTransactions: { where: { workspaceId } },
+              },
+            },
           },
         },
       },
     });
+
+    const users = members.map((m) => ({
+      id: m.user.id,
+      name: m.user.name,
+      email: m.user.email,
+      image: m.user.image,
+      role: m.role,
+      joinedAt: m.joinedAt,
+      _count: m.user._count,
+    }));
 
     return NextResponse.json(users);
   } catch (error) {
@@ -44,73 +60,125 @@ export async function GET() {
   }
 }
 
+/**
+ * PATCH /api/users
+ * Mengubah peran anggota WorkspaceMember di workspace aktif.
+ * Jika role = null, keanggotaan dari workspace ini dicabut tanpa menghapus akun global user.
+ */
 export async function PATCH(req: Request) {
   try {
     const session = await getServerSession(authOptions);
-
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const authRes = await requireWorkspaceAdmin(session);
+    if (!authRes.ok) {
+      return NextResponse.json({ error: authRes.error }, { status: authRes.status });
     }
-    if (!isAdmin(session)) {
+    const { workspaceId, userId: actorId, role: actorRole } = authRes.context;
+
+    const body = await req.json();
+    const { userId, role } = body as { userId?: string; role?: string | null };
+
+    if (!userId) {
+      return NextResponse.json({ error: "User ID wajib diisi." }, { status: 400 });
+    }
+
+    const isRevoking = role === null;
+    const normalizedNewRole = isRevoking ? null : normalizeWorkspaceRole(role);
+
+    if (!isRevoking && !normalizedNewRole) {
       return NextResponse.json(
-        { error: "Forbidden: Hanya Administrator yang dapat mengubah peran pengguna" },
+        { error: "Peran tidak valid. Gunakan OWNER, ADMIN, BENDAHARA, atau null." },
+        { status: 400 }
+      );
+    }
+
+    // Hanya OWNER yang boleh mengangkat atau mengubah sesama OWNER
+    if (normalizedNewRole === "OWNER" && actorRole !== "OWNER") {
+      return NextResponse.json(
+        { error: "Forbidden: Hanya Owner yang dapat menetapkan peran Owner." },
         { status: 403 }
       );
     }
 
-    const body = await req.json();
-    const { userId, role } = body;
-
-    if (!userId) {
-      return new NextResponse("User ID is required", { status: 400 });
-    }
-
-    // Role can be null, "ADMIN", or "BENDAHARA"
-    const validRoles = [null, "ADMIN", "BENDAHARA"];
-    if (role !== undefined && !validRoles.includes(role)) {
-      return new NextResponse("Invalid role", { status: 400 });
-    }
-
     const result = await prisma.$transaction(async (tx) => {
-      const targetUser = await tx.user.findUnique({
-        where: { id: userId },
+      const targetMember = await tx.workspaceMember.findUnique({
+        where: { workspaceId_userId: { workspaceId, userId } },
       });
 
-      if (!targetUser) {
-        return { error: "Pengguna tidak ditemukan.", status: 404 };
+      if (!targetMember) {
+        return { error: "Anggota tidak ditemukan pada workspace masjid ini.", status: 404 };
       }
 
-      const isTargetAdmin = targetUser.role?.trim().toUpperCase() === "ADMIN";
-      const isNewRoleAdmin = typeof role === "string" && role.trim().toUpperCase() === "ADMIN";
+      if (targetMember.role === "OWNER" && actorRole !== "OWNER") {
+        return { error: "Forbidden: Hanya Owner yang dapat mengubah peran Owner.", status: 403 };
+      }
 
-      if (isTargetAdmin && !isNewRoleAdmin) {
-        const adminCount = await tx.user.count({
-          where: {
-            role: {
-              equals: "ADMIN",
-              mode: "insensitive",
-            },
-          },
+      const isTargetAdminLike =
+        targetMember.role === "OWNER" || targetMember.role === "ADMIN";
+      const isNewAdminLike =
+        normalizedNewRole === "OWNER" || normalizedNewRole === "ADMIN";
+
+      if (isTargetAdminLike && !isNewAdminLike) {
+        const adminCount = await tx.workspaceMember.count({
+          where: { workspaceId, role: { in: ["OWNER", "ADMIN"] } },
         });
-
         if (adminCount <= 1) {
           return {
-            error: "Tidak dapat mencabut hak akses Admin dari Administrator terakhir.",
+            error: "Tidak dapat mencabut hak akses Admin/Owner terakhir pada masjid ini.",
             status: 400,
           };
         }
       }
 
-      const updatedUser = await tx.user.update({
-        where: {
-          id: userId,
-        },
+      if (targetMember.role === "OWNER" && normalizedNewRole !== "OWNER") {
+        const ownerCount = await tx.workspaceMember.count({
+          where: { workspaceId, role: "OWNER" },
+        });
+        if (ownerCount <= 1) {
+          return {
+            error: "Tidak dapat mencabut peran Owner terakhir pada masjid ini.",
+            status: 400,
+          };
+        }
+      }
+
+      if (isRevoking) {
+        await tx.workspaceMember.delete({
+          where: { id: targetMember.id },
+        });
+        await tx.auditLog.create({
+          data: {
+            workspaceId,
+            actorId,
+            action: "MEMBER_REMOVED",
+            entityType: "WorkspaceMember",
+            entityId: targetMember.id,
+            metadata: { targetUserId: userId, previousRole: targetMember.role },
+          },
+        });
+        return { data: { id: userId, role: null, removed: true } };
+      }
+
+      const updatedMember = await tx.workspaceMember.update({
+        where: { id: targetMember.id },
+        data: { role: normalizedNewRole! },
+      });
+
+      await tx.auditLog.create({
         data: {
-          role,
+          workspaceId,
+          actorId,
+          action: "ROLE_CHANGED",
+          entityType: "WorkspaceMember",
+          entityId: updatedMember.id,
+          metadata: {
+            targetUserId: userId,
+            previousRole: targetMember.role,
+            newRole: normalizedNewRole,
+          },
         },
       });
 
-      return { data: updatedUser };
+      return { data: { id: userId, role: updatedMember.role } };
     });
 
     if ("error" in result) {
@@ -124,74 +192,83 @@ export async function PATCH(req: Request) {
   }
 }
 
+/**
+ * DELETE /api/users
+ * Menghapus keanggotaan user dari workspace aktif (bukan menghapus akun User global).
+ */
 export async function DELETE(req: Request) {
   try {
     const session = await getServerSession(authOptions);
-
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const authRes = await requireWorkspaceAdmin(session);
+    if (!authRes.ok) {
+      return NextResponse.json({ error: authRes.error }, { status: authRes.status });
     }
-    if (!isAdmin(session)) {
-      return NextResponse.json(
-        { error: "Forbidden: Hanya Administrator yang dapat menghapus pengguna" },
-        { status: 403 }
-      );
-    }
+    const { workspaceId, userId: actorId, role: actorRole } = authRes.context;
 
     const { searchParams } = new URL(req.url);
     const userId = searchParams.get("userId");
 
     if (!userId) {
-      return NextResponse.json({ error: "User ID is required" }, { status: 400 });
+      return NextResponse.json({ error: "User ID wajib diisi." }, { status: 400 });
     }
 
-    // Proteksi akun sendiri
-    if (userId === session.user.id) {
+    if (userId === actorId) {
       return NextResponse.json(
-        { error: "Anda tidak dapat menghapus akun Anda sendiri." },
+        { error: "Anda tidak dapat menghapus keanggotaan akun Anda sendiri." },
         { status: 400 }
       );
     }
 
-    // Cek keberadaan user dan riwayat auditnya
-    const targetUser = await prisma.user.findUnique({
-      where: { id: userId },
-      include: {
-        _count: {
-          select: {
-            reports: true,
-            verifiedTransactions: true,
-          },
+    const result = await prisma.$transaction(async (tx) => {
+      const targetMember = await tx.workspaceMember.findUnique({
+        where: { workspaceId_userId: { workspaceId, userId } },
+        include: {
+          user: { select: { name: true, email: true } },
         },
-      },
+      });
+
+      if (!targetMember) {
+        return { error: "Anggota tidak ditemukan pada workspace masjid ini.", status: 404 };
+      }
+
+      if (targetMember.role === "OWNER" && actorRole !== "OWNER") {
+        return { error: "Forbidden: Hanya Owner yang dapat menghapus sesama Owner.", status: 403 };
+      }
+
+      if (targetMember.role === "OWNER") {
+        const ownerCount = await tx.workspaceMember.count({
+          where: { workspaceId, role: "OWNER" },
+        });
+        if (ownerCount <= 1) {
+          return { error: "Tidak dapat menghapus Owner terakhir pada masjid ini.", status: 400 };
+        }
+      }
+
+      await tx.workspaceMember.delete({ where: { id: targetMember.id } });
+      await tx.auditLog.create({
+        data: {
+          workspaceId,
+          actorId,
+          action: "MEMBER_REMOVED",
+          entityType: "WorkspaceMember",
+          entityId: targetMember.id,
+          metadata: { targetUserId: userId, previousRole: targetMember.role },
+        },
+      });
+
+      return {
+        data: {
+          success: true,
+          message: `Akses ${targetMember.user.name || targetMember.user.email || "pengguna"} pada workspace ini berhasil dicabut.`,
+        },
+      };
     });
 
-    if (!targetUser) {
-      return NextResponse.json({ error: "Pengguna tidak ditemukan." }, { status: 404 });
+    if ("error" in result) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
     }
 
-    const reportCount = targetUser._count.reports;
-    const verifiedCount = targetUser._count.verifiedTransactions;
-
-    // Proteksi integritas audit data
-    if (reportCount > 0 || verifiedCount > 0) {
-      return NextResponse.json(
-        {
-          code: "HAS_AUDIT_HISTORY",
-          error: `Pengguna tidak dapat dihapus karena memiliki riwayat ${reportCount} unggahan laporan dan ${verifiedCount} transaksi terverifikasi. Demi menjaga keutuhan jejak audit, pengguna ini tidak dapat dihapus. Silakan ubah perannya menjadi Jamaah jika ingin mencabut akses.`,
-        },
-        { status: 400 }
-      );
-    }
-
-    await prisma.user.delete({
-      where: { id: userId },
-    });
-
-    return NextResponse.json({
-      success: true,
-      message: `Pengguna ${targetUser.name || targetUser.email || ""} berhasil dihapus.`,
-    });
+    return NextResponse.json(result.data);
   } catch (error) {
     console.error("[USER_DELETE]", error);
     return NextResponse.json({ error: "Internal Error" }, { status: 500 });

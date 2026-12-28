@@ -58,6 +58,8 @@ interface DonorsClientProps {
   donors: DonorItem[];
   anonymous: AnonymousAggregate;
   availableYears: number[];
+  workspaceSlug?: string;
+  basePath?: string;
 }
 
 function formatRupiah(amount: number): string {
@@ -83,7 +85,13 @@ function formatDateIndo(dateStr: string | null): string {
   }
 }
 
-export function DonorsClient({ donors, anonymous, availableYears }: DonorsClientProps) {
+export function DonorsClient({
+  donors,
+  anonymous,
+  availableYears,
+  workspaceSlug,
+  basePath = "",
+}: DonorsClientProps) {
   const [search, setSearch] = React.useState("");
 
   // State Periode Waktu (Issue #66 / Fase V8)
@@ -119,6 +127,7 @@ export function DonorsClient({ donors, anonymous, availableYears }: DonorsClient
       setIsPeriodLoading(true);
       try {
         const params = new URLSearchParams();
+        if (workspaceSlug) params.set("slug", workspaceSlug);
         if (year !== null) params.set("year", String(year));
         if (month !== null) params.set("month", String(month));
 
@@ -138,7 +147,7 @@ export function DonorsClient({ donors, anonymous, availableYears }: DonorsClient
         setIsPeriodLoading(false);
       }
     },
-    [donors, anonymous]
+    [donors, anonymous, workspaceSlug]
   );
 
   // Ambil data transaksi anonim berdasarkan periode aktif
@@ -148,6 +157,7 @@ export function DonorsClient({ donors, anonymous, availableYears }: DonorsClient
       setAnonError(null);
       try {
         const params = new URLSearchParams();
+        if (workspaceSlug) params.set("slug", workspaceSlug);
         if (yr !== null) params.set("year", String(yr));
         if (mo !== null) params.set("month", String(mo));
 
@@ -164,7 +174,7 @@ export function DonorsClient({ donors, anonymous, availableYears }: DonorsClient
         setAnonLoading(false);
       }
     },
-    [selectedYear, selectedMonth]
+    [selectedYear, selectedMonth, workspaceSlug]
   );
 
   const handleOpenAnonModal = () => {
@@ -430,7 +440,7 @@ export function DonorsClient({ donors, anonymous, availableYears }: DonorsClient
                           </span>
                           <span>•</span>
                           <Link
-                            href={`/laporan/${tx.reportId}`}
+                            href={`${basePath}/laporan/${tx.reportId}`}
                             className="inline-flex items-center gap-1 text-primary hover:underline font-medium"
                             title="Buka laporan fisik asal"
                           >
@@ -510,7 +520,7 @@ export function DonorsClient({ donors, anonymous, availableYears }: DonorsClient
                   return (
                     <Link
                       key={donor.id}
-                      href={`/donatur/${donor.id}`}
+                      href={`${basePath}/donatur/${donor.id}`}
                       className="group flex items-center justify-between gap-4 p-4 sm:p-5 hover:bg-slate-50/70 transition-colors duration-150"
                     >
                       <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">

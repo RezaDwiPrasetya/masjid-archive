@@ -3,38 +3,27 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { EXPENSE_CATEGORIES } from "@/lib/expense-categories";
-import { isStaff } from "@/lib/auth-guard";
+import { requireWorkspaceStaff } from "@/lib/workspace-context";
 
 /**
  * PATCH /api/transactions/:id/category
- * Mengubah kategori pengeluaran pada transaksi (V7 — F-023)
- *
- * Aturan Bisnis:
- * - Memerlukan sesi staf aktif (bendahara/admin)
- * - Hanya bisa digunakan pada transaksi bertipe "pengeluaran"
- * - Mengubah field category saja — isVerified, amount, dan field lain TIDAK berubah
- * - Nilai kategori yang valid: "operasional" | "honor" | "sosial" | "pembangunan" |
- *   "konsumsi" | "administrasi" | "lainnya" | null (null = hapus kategori)
+ * Mengubah kategori pengeluaran pada transaksi milik workspace aktif.
  */
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM (Admin atau Bendahara) yang dapat mengubah kategori pengeluaran" },
-      { status: 403 }
-    );
-  }
+  const { workspaceId } = authRes.context;
 
   const { id } = await params;
 
-  const transaction = await prisma.transaction.findUnique({
-    where: { id },
+  const transaction = await prisma.transaction.findFirst({
+    where: { id, workspaceId },
     select: { id: true, type: true, isVerified: true, category: true },
   });
 

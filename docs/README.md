@@ -1,12 +1,12 @@
 # Product Wiki
 
-## Masjid Archive — Web-Based Digital Archive System
+## Masjid Archive: Web-Based Digital Archive System
 
 > Sistem arsip dokumen digital berbasis web untuk menyimpan salinan laporan keuangan fisik DKM Masjid Al-Luqman, dikelompokkan otomatis berdasarkan periode.
 
 ### Product Vision
 
-Membantu DKM Masjid Al-Luqman (dan pengurus masjid sejenis) menjaga arsip laporan keuangan tetap aman, mudah dicari, dan tidak bergantung pada buku fisik yang rentan hilang atau rusak — tanpa mengubah cara bendahara bekerja sehari-hari.
+Membantu DKM Masjid Al-Luqman (dan pengurus masjid sejenis) menjaga arsip laporan keuangan tetap aman, mudah dicari, dan tidak bergantung pada buku fisik yang rentan hilang atau rusak tanpa mengubah cara bendahara bekerja sehari-hari.
 
 ### Current Status
 
@@ -16,7 +16,7 @@ Membantu DKM Masjid Al-Luqman (dan pengurus masjid sejenis) menjaga arsip lapora
 
 ### Daftar Isi
 
-Ini adalah salinan lokal dari [GitHub Wiki](https://github.com/RezaDwiPrasetya/masjid-archive/wiki) — dipertahankan agar AI coding agent bisa membaca dokumentasi produk langsung dari dalam repo.
+Ini adalah salinan lokal dari [GitHub Wiki](https://github.com/RezaDwiPrasetya/masjid-archive/wiki), dipertahankan agar AI coding agent bisa membaca dokumentasi produk langsung dari dalam repo.
 
 1. [Product Plan](./01-Product-Plan.md)
 2. [Problem Statement](./02-Problem-Statement.md)
@@ -36,6 +36,8 @@ Ini adalah salinan lokal dari [GitHub Wiki](https://github.com/RezaDwiPrasetya/m
 16. [Panduan Pengguna](./PANDUAN-PENGGUNA.md)
 17. [Diagram UML Sistem](./diagrams/README.md)
 18. [Panduan & Matriks Pengujian](./TESTING.md)
+19. [Blueprint Renovasi SaaS Multi-Tenant](./16-SaaS-Renovation-Blueprint.md)
+20. [Panduan Peluncuran Produksi & Validasi Lapangan Subang](./17-Production-Launch-And-Subang-Pilot.md)
 
 
 ### Tim & Pengelola

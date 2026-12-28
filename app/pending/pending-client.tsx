@@ -3,17 +3,19 @@
 import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 import {
+  ArrowRight,
+  Building2,
   Clock,
-  ArrowLeft,
+  Link2,
   LogOut,
-  ShieldAlert,
-  Info,
-  CheckCircle2,
+  Sparkles,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 interface PendingClientProps {
   user: {
@@ -23,143 +25,186 @@ interface PendingClientProps {
   };
 }
 
+function extractInviteToken(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const match = trimmed.match(/\/undang\/([A-Za-z0-9_-]+)/);
+  if (match?.[1]) return match[1];
+  if (/^[A-Za-z0-9_-]{16,}$/.test(trimmed)) return trimmed;
+  return null;
+}
+
 export function PendingClient({ user }: PendingClientProps) {
+  const router = useRouter();
+  const [inviteInput, setInviteInput] = React.useState("");
+  const [inviteError, setInviteError] = React.useState<string | null>(null);
+
+  const handleOpenInvite = (e: React.FormEvent) => {
+    e.preventDefault();
+    const token = extractInviteToken(inviteInput);
+    if (!token) {
+      setInviteError(
+        "Masukkan tautan undangan lengkap (mengandung /undang/...) atau kode token dari pengurus masjid Anda."
+      );
+      return;
+    }
+    setInviteError(null);
+    router.push(`/undang/${encodeURIComponent(token)}`);
+  };
+
   return (
-    <main className="min-h-screen bg-[#f8faf9] flex flex-col items-center justify-center p-4 sm:p-6 md:p-8">
-      {/* Container Utama Berwibawa & Teduh */}
+    <main className="min-h-screen bg-[#f8faf6] flex flex-col items-center justify-center p-4 sm:p-6 md:p-8 font-sans">
       <div className="w-full max-w-xl mx-auto space-y-6">
-        {/* Identitas Lembaga */}
         <div className="flex flex-col items-center text-center space-y-2">
-          <Link
-            href="/"
-            className="flex items-center gap-3 group transition-transform hover:scale-[1.02]"
-          >
+          <Link href="/" className="flex items-center gap-3">
             <Image
               src="/favicon.svg"
-              alt="Logo DKM Masjid Al-Luqman"
-              width={48}
-              height={48}
+              alt="Logo Masjid Archive"
+              width={44}
+              height={44}
               priority
-              className="h-12 w-12 drop-shadow-sm select-none"
+              className="h-11 w-11 select-none"
             />
             <div className="text-left">
-              <h1 className="text-lg font-extrabold text-slate-900 tracking-tight leading-tight">
-                Masjid Al-Luqman
+              <h1 className="text-lg font-extrabold text-[#111a14] tracking-tight leading-tight">
+                Masjid Archive
               </h1>
-              <p className="text-xs text-slate-500 font-medium">
-                Kel. Soklat, Kec. Subang, Kab. Subang
+              <p className="text-xs text-[#404c44]">
+                Platform Transparansi &amp; Arsip Kas Masjid
               </p>
             </div>
           </Link>
         </div>
 
-        {/* Kartu Status Penjelasan */}
-        <div className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs overflow-hidden">
-          {/* Header Status */}
-          <div className="px-6 py-5 border-b border-slate-100 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="rounded-3xl border border-[#d0dbd2] bg-white shadow-xs overflow-hidden">
+          <div className="px-6 py-5 border-b border-[#edf2eb] bg-[#f8faf6] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="h-9 w-9 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 flex items-center justify-center shrink-0 shadow-2xs">
+              <div className="h-9 w-9 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 flex items-center justify-center shrink-0">
                 <Clock className="h-4.5 w-4.5" />
               </div>
               <div>
-                <span className="text-[11px] text-slate-500 block font-medium">
-                  Status Akun
-                </span>
-                <span className="text-sm font-bold text-slate-900">
-                  Menunggu Verifikasi DKM
+                <span className="text-[11px] text-[#404c44] block">Status akun</span>
+                <span className="text-sm font-bold text-[#111a14]">
+                  Belum tergabung di masjid mana pun
                 </span>
               </div>
             </div>
             <Badge variant="warning" size="sm" className="self-start sm:self-auto font-semibold">
-              Akses Terbatas
+              Perlu Langkah Berikutnya
             </Badge>
           </div>
 
-          {/* Profil Pengguna yang Masuk */}
-          <div className="px-6 py-5 border-b border-slate-100 bg-white">
-            <div className="flex items-center gap-3.5">
-              {user.image ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={user.image}
-                  alt={user.name ?? "Avatar"}
-                  className="h-11 w-11 rounded-full border border-slate-200 object-cover shrink-0"
-                />
-              ) : (
-                <div className="h-11 w-11 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-center font-bold text-base shrink-0">
-                  {user.name?.charAt(0) ?? "U"}
+          <div className="px-6 py-5 border-b border-[#edf2eb] bg-white flex items-center gap-3.5">
+            {user.image ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={user.image}
+                alt={user.name ?? "Avatar"}
+                className="h-11 w-11 rounded-full border border-[#d0dbd2] object-cover shrink-0"
+              />
+            ) : (
+              <div className="h-11 w-11 rounded-full bg-[#edf2eb] border border-[#d0dbd2] text-[#0e3824] flex items-center justify-center font-bold text-base shrink-0">
+                {user.name?.charAt(0) ?? "U"}
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-bold text-[#111a14] truncate">
+                {user.name || "Pengguna Masjid Archive"}
+              </h2>
+              <p className="text-xs text-[#404c44] truncate">
+                {user.email || "Email tidak tersedia"}
+              </p>
+            </div>
+          </div>
+
+          <div className="p-6 space-y-5">
+            <p className="text-sm text-[#404c44] leading-relaxed">
+              Akun Anda berhasil masuk, namun belum terhubung ke ruang kerja DKM mana pun. Pilih salah satu langkah berikut untuk mulai menggunakan Masjid Archive.
+            </p>
+
+            {/* Pilihan 1: Daftarkan Masjid Sendiri */}
+            <div className="rounded-2xl bg-[#0e3824] text-white p-5 space-y-3">
+              <div className="flex items-start gap-3">
+                <div className="h-10 w-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                  <Building2 size={20} className="text-[#c2eed0]" />
                 </div>
-              )}
-              <div className="min-w-0 flex-1">
-                <h2 className="text-sm font-bold text-slate-900 truncate">
-                  {user.name || "Pengguna Google"}
-                </h2>
-                <p className="text-xs text-slate-500 truncate">
-                  {user.email || "Email tidak tersedia"}
-                </p>
+                <div className="space-y-1">
+                  <h3 className="text-base font-bold">Daftarkan masjid Anda</h3>
+                  <p className="text-xs text-[#c2eed0]/90 leading-relaxed">
+                    Mulai gratis dengan paket Starter. Langsung dapatkan dashboard bendahara dan tautan portal transparansi jemaah.
+                  </p>
+                </div>
               </div>
+              <Link href="/daftar" className="block">
+                <Button className="w-full h-10 rounded-xl bg-white hover:bg-[#edf2eb] text-[#0e3824] font-bold text-sm gap-2 cursor-pointer">
+                  <span>Buat Portal Masjid Gratis</span>
+                  <ArrowRight size={15} />
+                </Button>
+              </Link>
             </div>
+
+            {/* Pilihan 2: Masukkan Link Undangan */}
+            <form
+              onSubmit={handleOpenInvite}
+              className="rounded-2xl border border-[#d0dbd2] bg-[#f8faf6] p-5 space-y-3"
+            >
+              <div className="flex items-start gap-2.5">
+                <Link2 size={18} className="text-[#0e3824] shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-sm font-bold text-[#111a14]">
+                    Punya tautan undangan dari pengurus?
+                  </h3>
+                  <p className="text-xs text-[#404c44] mt-0.5">
+                    Tempel tautan WhatsApp dari Admin DKM Anda di bawah ini untuk langsung bergabung.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Input
+                  value={inviteInput}
+                  onChange={(e) => setInviteInput(e.target.value)}
+                  placeholder="https://.../undang/abc123..."
+                  className="bg-white rounded-xl h-10 border-[#d0dbd2]"
+                />
+                <Button
+                  type="submit"
+                  variant="outline"
+                  className="h-10 rounded-xl border-[#0e3824] text-[#0e3824] hover:bg-[#edf2eb] font-bold text-xs shrink-0 px-4 cursor-pointer"
+                >
+                  Buka Undangan
+                </Button>
+              </div>
+              {inviteError && <p className="text-xs text-rose-700">{inviteError}</p>}
+            </form>
+
+            {/* Pilihan 3: Jelajahi Demo */}
+            <Link
+              href="/m/masjid-demo"
+              className="flex items-center justify-between gap-3 rounded-xl border border-[#d0dbd2] bg-white hover:bg-[#edf2eb] px-4 py-3 text-xs font-semibold text-[#111a14] transition-colors"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Sparkles size={15} className="text-[#b8860b]" />
+                <span>Lihat contoh portal transparansi masjid demo</span>
+              </span>
+              <ArrowRight size={14} className="text-[#0e3824]" />
+            </Link>
           </div>
 
-          {/* Penjelasan Transparan */}
-          <div className="px-6 py-6 space-y-4 text-sm leading-relaxed text-slate-700">
-            <p>
-              Akun Google Anda berhasil masuk ke sistem. Namun, akun Anda saat ini
-              <strong> belum memiliki hak akses operasional staf DKM</strong> (Bendahara
-              atau Administrator).
-            </p>
-            <p className="text-slate-500 text-xs sm:text-sm">
-              Demi menjaga amanah dan akuntabilitas pencatatan dana umat, akses untuk
-              mengunggah laporan fisik, ekstraksi nota, dan verifikasi mutasi kas hanya
-              diberikan kepada pengurus yang telah ditugaskan secara resmi.
-            </p>
-
-            {/* Kotak Petunjuk Langkah Selanjutnya */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-                <Info className="h-4 w-4 text-emerald-800 shrink-0" />
-                <span>Langkah Selanjutnya:</span>
-              </div>
-              <ul className="text-xs text-slate-600 space-y-1.5 pl-6 list-disc">
-                <li>
-                  <strong>Bagi Pengurus / Bendahara DKM:</strong> Silakan hubungi
-                  Administrator sistem untuk mengaktifkan wewenang akun Anda melalui menu
-                  manajemen pengguna.
-                </li>
-                <li>
-                  <strong>Bagi Jamaah & Warga Umum:</strong> Seluruh laporan kas, infaq,
-                  dan saldo terbuka dapat Anda akses secara bebas di beranda publik tanpa
-                  perlu login.
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          {/* Aksi Navigasi */}
-          <div className="px-6 py-4 bg-slate-50/50 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="px-6 py-4 bg-[#f8faf6] border-t border-[#edf2eb] flex flex-col sm:flex-row items-center justify-between gap-3">
             <Button
               variant="outline"
               size="sm"
               onClick={() => signOut({ callbackUrl: "/" })}
-              className="w-full sm:w-auto text-slate-700 hover:text-rose-700 hover:bg-slate-50 rounded-xl border border-slate-200 gap-1.5 shadow-2xs font-semibold"
+              className="w-full sm:w-auto text-[#404c44] hover:text-rose-700 rounded-xl border-[#d0dbd2] gap-1.5 font-semibold cursor-pointer"
             >
               <LogOut className="h-4 w-4" />
               <span>Keluar dari Akun</span>
             </Button>
-
-            <Link href="/" className="w-full sm:w-auto">
-              <Button size="sm" className="w-full gap-2 rounded-xl bg-[#0e3824] hover:bg-[#144731] text-white shadow-xs font-bold">
-                <ArrowLeft className="h-4 w-4" />
-                <span>Kembali ke Beranda Publik</span>
-              </Button>
+            <Link href="/" className="text-xs font-semibold text-[#0e3824] hover:underline">
+              Kembali ke halaman depan
             </Link>
           </div>
         </div>
-
-        {/* Footer Tenang */}
-        <p className="text-center text-xs text-slate-400">
-          Sistem Informasi & Arsip Digital Keuangan Masjid Al-Luqman &bull; Amanah Umat
-        </p>
       </div>
     </main>
   );

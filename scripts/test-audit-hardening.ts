@@ -2,6 +2,7 @@ import assert from "node:assert";
 import { EXPENSE_CATEGORIES } from "../lib/expense-categories";
 import { derivePeriod } from "../lib/derive-period";
 import { matchAndAssignDonor } from "../lib/donor-service";
+import { getDefaultWorkspaceId } from "../lib/workspace-context";
 import { prisma } from "../lib/prisma";
 
 console.log("=================================================================");
@@ -282,10 +283,11 @@ async function runParallelDonorTest() {
   const testDonorName = `Test Parallel QA ${Date.now()}`;
 
   try {
+    const defaultWorkspaceId = await getDefaultWorkspaceId();
     // Jalankan 2 pemanggilan matchAndAssignDonor secara bersamaan dengan nama donatur baru yang sama persis
     const [res1, res2] = await Promise.all([
-      matchAndAssignDonor("pemasukan", testDonorName),
-      matchAndAssignDonor("pemasukan", testDonorName),
+      matchAndAssignDonor(defaultWorkspaceId, "pemasukan", testDonorName),
+      matchAndAssignDonor(defaultWorkspaceId, "pemasukan", testDonorName),
     ]);
 
     assert.ok(res1.donorId, "res1 harus memiliki donorId");

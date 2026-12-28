@@ -1,20 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { isStaff } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
+import { requireWorkspaceStaff } from "@/lib/workspace-context";
 
 export async function GET(request: NextRequest) {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM yang dapat melihat riwayat tagihan." },
-      { status: 403 }
-    );
-  }
+  const { workspaceId } = authRes.context;
 
   const rawLimit = Number(request.nextUrl.searchParams.get("limit") || "20");
   const limit =
@@ -24,6 +20,9 @@ export async function GET(request: NextRequest) {
 
   try {
     const orders = await prisma.billingOrder.findMany({
+      where: {
+        subscription: { workspaceId },
+      },
       orderBy: { createdAt: "desc" },
       take: limit,
       select: {

@@ -1,21 +1,40 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { safeGetServerSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isStaff } from "@/lib/auth-guard";
+import {
+  resolveApiReadWorkspace,
+  maskDonorNameIfPrivate,
+  getPublicArchiveCutoffDate,
+} from "@/lib/workspace-context";
+import { getWorkspaceEntitlement } from "@/lib/subscription";
 
 // GET /api/reports/:id/transactions
-// - Staf pengurus DKM (ADMIN atau BENDAHARA): tampilkan semua transaksi (verified & unverified) untuk keperluan review
-// - Tanpa sesi atau jemaah umum (Guest): hanya tampilkan transaksi yang isVerified = true
-//   → transaksi draft/belum dikonfirmasi tidak bocor ke publik atau akun tamu
+// Staf workspace terkait melihat semua transaksi; publik/non-anggota hanya verified + masking privasi
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await getServerSession(authOptions);
+  const session = await safeGetServerSession();
+  const wsRes = await resolveApiReadWorkspace(request, session);
+  if (!wsRes.ok) {
+    return NextResponse.json({ error: wsRes.error }, { status: wsRes.status });
+  }
   const { id } = await params;
+  const workspaceId = wsRes.workspace.id;
+  const staff = wsRes.isStaffViewer;
+  const entitlement = await getWorkspaceEntitlement(workspaceId);
+  const archiveCutoff = staff
+    ? null
+    : getPublicArchiveCutoffDate(entitlement.planLimits.publicArchiveMonths);
 
-  const report = await prisma.report.findUnique({ where: { id } });
+  const report = await prisma.report.findFirst({
+    where: {
+      id,
+      workspaceId,
+      ...(archiveCutoff ? { reportDate: { gte: archiveCutoff } } : {}),
+    },
+    select: { id: true },
+  });
   if (!report) {
     return NextResponse.json(
       { error: "Laporan tidak ditemukan" },
@@ -25,9 +44,9 @@ export async function GET(
 
   const transactions = await prisma.transaction.findMany({
     where: {
+      workspaceId,
       reportId: id,
-      // Hanya staf pengurus (ADMIN / BENDAHARA) yang boleh melihat transaksi draf/unverified
-      ...(isStaff(session) ? {} : { isVerified: true }),
+      ...(staff ? {} : { isVerified: true }),
     },
     include: {
       verifiedBy: {
@@ -38,12 +57,21 @@ export async function GET(
       },
     },
     orderBy: [
-      // Unverified muncul pertama agar mudah ditinjau (hanya relevan untuk sesi bendahara)
       { isVerified: "asc" },
       { transactionDate: "asc" },
     ],
   });
 
-  return NextResponse.json({ data: transactions });
+  const exposeDonorNames = staff || wsRes.workspace.showDonorNamesPublicly;
+  const data = exposeDonorNames
+    ? transactions
+    : transactions.map((tx) => ({
+        ...tx,
+        donorNameRaw: maskDonorNameIfPrivate(tx.donorNameRaw, false),
+        donorId: null,
+        donor: null,
+      }));
+
+  return NextResponse.json({ data });
 }
 

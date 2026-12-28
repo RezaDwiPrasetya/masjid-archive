@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { safeGetServerSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTreasuryBaselineCashBalance } from "@/lib/treasury";
+import {
+  resolveApiReadWorkspace,
+  maskDonorNameIfPrivate,
+} from "@/lib/workspace-context";
 
 export const dynamic = "force-dynamic";
 
@@ -28,9 +33,19 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Ambil seluruh transaksi terverifikasi
+    const session = await safeGetServerSession();
+    const wsRes = await resolveApiReadWorkspace(request, session);
+    if (!wsRes.ok) {
+      return NextResponse.json({ error: wsRes.error }, { status: wsRes.status });
+    }
+    const workspaceId = wsRes.workspace.id;
+    const exposeDonorNames =
+      wsRes.isStaffViewer || wsRes.workspace.showDonorNamesPublicly;
+
+    // Ambil seluruh transaksi terverifikasi milik workspace ini
     const transactions = await prisma.transaction.findMany({
       where: {
+        workspaceId,
         isVerified: true,
       },
       select: {
@@ -54,8 +69,9 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    // Ambil seluruh mutasi internal (Setor Tunai / Tarik Tunai)
+    // Ambil seluruh mutasi internal milik workspace ini (Setor Tunai / Tarik Tunai)
     const transfers = await prisma.treasuryTransfer.findMany({
+      where: { workspaceId },
       select: {
         id: true,
         fromAccount: true,
@@ -114,8 +130,8 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Baseline saldo kas fisik awal dari buku kas terverifikasi
-    const baselineCash = await getTreasuryBaselineCashBalance();
+    // Baseline saldo kas fisik awal dari buku kas terverifikasi milik workspace ini
+    const baselineCash = await getTreasuryBaselineCashBalance(workspaceId);
 
     const cashBalance = baselineCash + cashIn - cashOut + transfersBankToCash - transfersCashToBank;
     const bankBalance = bankIn - bankOut + transfersCashToBank - transfersBankToCash;
@@ -169,7 +185,10 @@ export async function GET(request: NextRequest) {
         transactionDate: tx.transactionDate,
         category: tx.category,
         paymentMethod: tx.paymentMethod ?? "TUNAI",
-        donorName: tx.donor?.name || tx.donorNameRaw || null,
+        donorName: maskDonorNameIfPrivate(
+          tx.donor?.name || tx.donorNameRaw || null,
+          exposeDonorNames
+        ),
         reportId: tx.report?.id,
         reportDate: tx.report?.reportDate,
       })),

@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
   if (!isUserStaff) {
     const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
     const role = (token?.role as string | undefined)?.trim().toUpperCase();
-    if (role === "ADMIN" || role === "BENDAHARA") {
+    if (role === "OWNER" || role === "ADMIN" || role === "BENDAHARA") {
       isUserStaff = true;
     }
   }

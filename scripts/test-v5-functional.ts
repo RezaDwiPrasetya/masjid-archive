@@ -4,6 +4,7 @@ import { prisma } from "../lib/prisma";
 import { GET as getTrend } from "../app/api/dashboard/trend/route";
 import { GET as getDonors } from "../app/api/donors/route";
 import { GET as getDonorById } from "../app/api/donors/[id]/route";
+import { getDefaultWorkspaceId } from "../lib/workspace-context";
 
 async function main() {
   console.log("===================================================================");
@@ -29,6 +30,7 @@ async function main() {
   try {
     // 1. Setup Fixture Data
     console.log("\n[Setup Fixture] Menyiapkan data uji sementara...");
+    const defaultWorkspaceId = await getDefaultWorkspaceId();
 
     fixtureUser = await prisma.user.create({
       data: {
@@ -40,6 +42,7 @@ async function main() {
     // Laporan kas bertanggal Jumat 18 September 2026 (minggu yang sama dengan transaksi uji)
     fixtureReport = await prisma.report.create({
       data: {
+        workspaceId: defaultWorkspaceId,
         reportDate: new Date("2026-09-18T00:00:00.000Z"),
         year: 2026,
         month: 9,
@@ -50,6 +53,7 @@ async function main() {
 
     fixtureAttachment = await prisma.attachment.create({
       data: {
+        workspaceId: defaultWorkspaceId,
         reportId: fixtureReport.id,
         fileUrl: `https://storage.example.com/${FIXTURE_PREFIX}.jpg`,
         fileType: "image",
@@ -61,6 +65,7 @@ async function main() {
     // Buat 2 Donor dengan nama yang menguji tie-breaker alfabetis (B vs I)
     donorA = await prisma.donor.create({
       data: {
+        workspaceId: defaultWorkspaceId,
         name: `${FIXTURE_PREFIX} Bapak Zainal`,
         normalizedName: `${FIXTURE_PREFIX.toLowerCase()}zainal`,
       },
@@ -68,6 +73,7 @@ async function main() {
 
     donorB = await prisma.donor.create({
       data: {
+        workspaceId: defaultWorkspaceId,
         name: `${FIXTURE_PREFIX} Ibu Aisyah`,
         normalizedName: `${FIXTURE_PREFIX.toLowerCase()}aisyah`,
       },
@@ -77,6 +83,7 @@ async function main() {
     // 1. Pemasukan verified donor A (normal date) = Rp 300.000
     await prisma.transaction.create({
       data: {
+        workspaceId: defaultWorkspaceId,
         attachmentId: fixtureAttachment.id,
         reportId: fixtureReport.id,
         type: "pemasukan",
@@ -91,6 +98,7 @@ async function main() {
     // 2. Pemasukan verified donor A (normal date) = Rp 200.000
     await prisma.transaction.create({
       data: {
+        workspaceId: defaultWorkspaceId,
         attachmentId: fixtureAttachment.id,
         reportId: fixtureReport.id,
         type: "pemasukan",
@@ -105,6 +113,7 @@ async function main() {
     // 3. Pemasukan verified donor B (normal date) = Rp 500.000 (total sama dengan donor A!)
     await prisma.transaction.create({
       data: {
+        workspaceId: defaultWorkspaceId,
         attachmentId: fixtureAttachment.id,
         reportId: fixtureReport.id,
         type: "pemasukan",
@@ -119,6 +128,7 @@ async function main() {
     // 4. Pengeluaran verified = Rp 150.000 (harus masuk trend pengeluaran, tidak boleh masuk donor)
     await prisma.transaction.create({
       data: {
+        workspaceId: defaultWorkspaceId,
         attachmentId: fixtureAttachment.id,
         reportId: fixtureReport.id,
         type: "pengeluaran",
@@ -133,6 +143,7 @@ async function main() {
     // 5. Pemasukan UNVERIFIED = Rp 1.000.000 (JANGAN SAMPAI BOCOR ke trend maupun donor!)
     await prisma.transaction.create({
       data: {
+        workspaceId: defaultWorkspaceId,
         attachmentId: fixtureAttachment.id,
         reportId: fixtureReport.id,
         type: "pemasukan",
@@ -147,6 +158,7 @@ async function main() {
     // 6. Pemasukan verified Anonim (donorId: null) = Rp 250.000
     await prisma.transaction.create({
       data: {
+        workspaceId: defaultWorkspaceId,
         attachmentId: fixtureAttachment.id,
         reportId: fixtureReport.id,
         type: "pemasukan",
@@ -161,6 +173,7 @@ async function main() {
     // 7. Pemasukan verified TANPA transactionDate (harus fallback ke reportDate: 2026-09-18) = Rp 400.000
     await prisma.transaction.create({
       data: {
+        workspaceId: defaultWorkspaceId,
         attachmentId: fixtureAttachment.id,
         reportId: fixtureReport.id,
         type: "pemasukan",

@@ -6,8 +6,12 @@ import { Prisma } from "@prisma/client";
 import { extractTransactionsFromFile } from "@/lib/extract-transactions";
 import { parseTransactionsFromExcel } from "@/lib/parse-excel-transactions";
 import { parseTransactionsFromPdf } from "@/lib/parse-pdf-transactions";
-import { getWorkspaceEntitlement } from "@/lib/subscription";
-import { isStaff } from "@/lib/auth-guard";
+import {
+  getWorkspaceEntitlement,
+  reserveAiExtractionSlot,
+  checkAiQuotaAtomic,
+} from "@/lib/subscription";
+import { requireWorkspaceStaff } from "@/lib/workspace-context";
 import { suggestExpenseCategory, EXPENSE_CATEGORIES } from "@/lib/expense-categories";
 
 // Beri batas waktu hingga 60 detik untuk Vercel Serverless Function (default Vercel hanya 10 detik)
@@ -17,23 +21,19 @@ export async function POST(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  // 1. Validasi sesi & role
+  // 1. Validasi sesi & keanggotaan workspace aktif
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM (Admin atau Bendahara) yang dapat menjalankan ekstraksi data" },
-      { status: 403 }
-    );
-  }
+  const { workspaceId } = authRes.context;
 
   const { id } = await params;
 
-  // 2. Ambil attachment dan validasi
-  const attachment = await prisma.attachment.findUnique({
-    where: { id },
+  // 2. Ambil attachment milik workspace aktif dan validasi
+  const attachment = await prisma.attachment.findFirst({
+    where: { id, workspaceId },
     include: {
       report: {
         select: {
@@ -83,25 +83,27 @@ export async function POST(
   }
 
   const previousStatus = attachment.extractionStatus;
-  const entitlement = await getWorkspaceEntitlement();
+  const entitlement = await getWorkspaceEntitlement(workspaceId);
 
-  // Jika lampiran berupa foto tulisan tangan (image), langsung membutuhkan AI Vision-LLM
-  if (attachment.fileType === "image" && !entitlement.entitlements.canExtractAi) {
+  // 3. Kunci status processing dan reservasi kuota AI secara atomik (advisory lock)
+  const reservation = await reserveAiExtractionSlot({
+    workspaceId,
+    attachmentId: id,
+    requireAiQuota: attachment.fileType === "image",
+  });
+
+  if (!reservation.ok) {
+    if (reservation.code === "NOT_FOUND") {
+      return NextResponse.json({ error: reservation.message }, { status: 404 });
+    }
+    if (reservation.code === "ALREADY_PROCESSING") {
+      return NextResponse.json({ error: reservation.message }, { status: 409 });
+    }
     return NextResponse.json(
-      {
-        error:
-          "Kuota ekstraksi AI paket Starter telah habis. Upgrade ke Paket Pro DKM untuk kuota 50 dokumen AI/bulan.",
-        code: "AI_QUOTA_EXCEEDED",
-      },
+      { error: reservation.message, code: "AI_QUOTA_EXCEEDED" },
       { status: 403 }
     );
   }
-
-  // 3. Tandai status processing sebelum memproses
-  await prisma.attachment.update({
-    where: { id },
-    data: { extractionStatus: "processing" },
-  });
 
   try {
     // 4. Ekstraksi atau impor data sesuai jenis file
@@ -120,15 +122,18 @@ export async function POST(
       if (pdfDirectResult) {
         extractionResult = pdfDirectResult;
       } else {
-        if (!entitlement.entitlements.canExtractAi) {
+        const pdfAiQuota = await checkAiQuotaAtomic({
+          workspaceId,
+          attachmentId: id,
+        });
+        if (!pdfAiQuota.ok) {
           await prisma.attachment.update({
             where: { id },
             data: { extractionStatus: previousStatus },
           });
           return NextResponse.json(
             {
-              error:
-                "PDF ini terdeteksi sebagai hasil scan/tulisan tangan dan membutuhkan AI, namun kuota AI paket Starter telah habis. Upgrade ke Paket Pro DKM.",
+              error: pdfAiQuota.message,
               code: "AI_QUOTA_EXCEEDED",
             },
             { status: 403 }
@@ -158,14 +163,13 @@ export async function POST(
     await prisma.$transaction([
       prisma.transaction.deleteMany({
         where: {
+          workspaceId,
           attachmentId: id,
-          // F-025: replaceVerified=true → hapus semua (termasuk manual & verified)
-          //        replaceVerified=false → hapus HANYA draf AI (isVerified=false, isManual=false)
-          //        Baris manual draf DIPERTAHANKAN agar bendahara tidak kehilangan input manual
+          // F-025: replaceVerified=true -> hapus semua (termasuk manual & verified)
+          //        replaceVerified=false -> hapus HANYA draf AI (isVerified=false, isManual=false)
           ...(replaceVerified ? {} : { isVerified: false, isManual: false }),
         },
       }),
-      // Insert baris transaksi baru dari hasil ekstraksi dengan smart auto-categorization (F-043)
       prisma.transaction.createMany({
         data: transactions.map((txn) => {
           let resolvedCategory: string | null = null;
@@ -183,6 +187,7 @@ export async function POST(
           }
 
           return {
+            workspaceId,
             attachmentId: id,
             reportId: attachment.reportId,
             type: txn.type,

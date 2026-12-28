@@ -23,6 +23,7 @@ import { AddAttachmentButton } from "@/components/add-attachment-button";
 import { ExtractButton } from "@/components/extract-button";
 import { TransactionReviewPanel } from "@/components/transaction-review-panel";
 import { prisma } from "@/lib/prisma";
+import { getActiveOrDefaultWorkspace } from "@/lib/server-workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -32,8 +33,9 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const report = await prisma.report.findUnique({
-    where: { id },
+  const { workspace } = await getActiveOrDefaultWorkspace();
+  const report = await prisma.report.findFirst({
+    where: { id, workspaceId: workspace.id },
     select: { weekOfMonth: true, month: true, year: true },
   });
   if (!report) {
@@ -61,10 +63,11 @@ export default async function DetailLaporanPage({
 }) {
   const { id } = await params;
   const session = await getServerSession(authOptions);
-  const staff = isStaff(session);
+  const { workspace, isStaffViewer } = await getActiveOrDefaultWorkspace();
+  const staff = isStaffViewer || isStaff(session);
 
-  const report = await prisma.report.findUnique({
-    where: { id },
+  const report = await prisma.report.findFirst({
+    where: { id, workspaceId: workspace.id },
     select: {
       id: true,
       reportDate: true,
@@ -237,7 +240,7 @@ export default async function DetailLaporanPage({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                    Laporan Kas Pekan {report.weekOfMonth} — {MONTH_NAMES[report.month - 1] ?? `Bulan ${report.month}`} {report.year}
+                    Laporan Kas Pekan {report.weekOfMonth} ({MONTH_NAMES[report.month - 1] ?? `Bulan ${report.month}`} {report.year})
                   </h1>
                   <p className="text-xs sm:text-sm text-emerald-100/80 leading-relaxed">
                     Laporan kas mingguan • {new Date(report.reportDate).toLocaleDateString("id-ID", { dateStyle: "full" })}
@@ -367,7 +370,7 @@ export default async function DetailLaporanPage({
                               </div>
                             </div>
 
-                            {/* ── Blok Ekstraksi (F-011) — hanya tampil jika ada sesi ── */}
+                            {/* Blok Ekstraksi (F-011): hanya tampil jika ada sesi */}
                             {staff && (
                               <div className="rounded-2xl bg-slate-50/80 border border-slate-200/80 p-4 space-y-3 shadow-2xs">
                                 <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
@@ -433,7 +436,7 @@ export default async function DetailLaporanPage({
                         </>
                       )}
 
-                      {/* ── PDF (Fase V6 — Issue #055) ── */}
+                      {/* PDF (Fase V6, Issue #055) */}
                       {att.fileType === "pdf" && (
                         <>
                           {/* Pratinjau Dokumen PDF Tersemat */}
@@ -487,7 +490,7 @@ export default async function DetailLaporanPage({
                               </div>
                             </div>
 
-                            {/* ── Blok Ekstraksi AI (F-019) — hanya tampil jika ada sesi ── */}
+                            {/* Blok Ekstraksi AI (F-019): hanya tampil jika ada sesi */}
                             {staff && (
                               <div className="rounded-2xl bg-slate-50/80 border border-slate-200/80 p-4 space-y-3 shadow-2xs">
                                 <div className="flex items-center justify-between">
@@ -559,7 +562,7 @@ export default async function DetailLaporanPage({
                       )}
 
 
-                      {/* ── Excel (Fase V6 — Issue #056) ── */}
+                      {/* Excel (Fase V6, Issue #056) */}
                       {att.fileType === "excel" && (
                         <div className="p-4 sm:p-5 space-y-4 bg-white">
                           {/* Meta + aksi file */}
@@ -593,7 +596,7 @@ export default async function DetailLaporanPage({
                             </div>
                           </div>
 
-                          {/* ── Blok Impor / Ekstraksi Data (Issue #056) — hanya tampil jika ada sesi ── */}
+                          {/* Blok Impor / Ekstraksi Data (Issue #056): hanya tampil jika ada sesi */}
                           {staff && (
                             <div className="rounded-2xl bg-slate-50/80 border border-slate-200/80 p-4 space-y-3 shadow-2xs">
                               <div className="flex items-center justify-between">

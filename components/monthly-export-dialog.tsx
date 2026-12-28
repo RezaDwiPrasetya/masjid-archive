@@ -92,7 +92,7 @@ export function MonthlyExportDialog() {
             </DialogTitle>
           </div>
           <DialogDescription className="text-xs text-on-surface-variant">
-            Pilih periode bulan dan tahun pembukuan kas DKM Masjid Al-Luqman untuk dicetak ke papan mading atau diunduh sebagai arsip spreadsheet.
+            Pilih periode bulan dan tahun pembukuan kas DKM untuk dicetak ke papan mading atau diunduh sebagai arsip spreadsheet.
           </DialogDescription>
         </DialogHeader>
 

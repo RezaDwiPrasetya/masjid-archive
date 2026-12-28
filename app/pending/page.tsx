@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Menunggu Verifikasi Hak Akses",
   description:
-    "Status verifikasi akun staf operasional DKM Masjid Al-Luqman, Subang",
+    "Status verifikasi akun staf pengurus DKM pada platform Masjid Archive",
 };
 
 export default async function PendingPage() {

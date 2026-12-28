@@ -1,5 +1,6 @@
 import { PDFDocument, rgb, StandardFonts, PDFFont, PDFPage } from "pdf-lib";
 import { MonthlyReportExportData, WeeklyReportExportData, YearlyReportExportData } from "./export-excel";
+import { DEFAULT_EXPORT_PROFILE } from "./workspace-profile";
 
 const MONTH_NAMES = [
   "Januari", "Februari", "Maret", "April", "Mei", "Juni",
@@ -118,9 +119,10 @@ export async function generateMonthlyReportPdf(data: MonthlyReportExportData): P
 
   const monthName = MONTH_NAMES[data.month - 1] || `Bulan ${data.month}`;
   const periodTitle = `${monthName} ${data.year}`;
+  const profile = data.workspaceProfile ?? DEFAULT_EXPORT_PROFILE;
 
   // 1. KOP SURAT
-  const dkmTitle = "DEWAN KEMAKMURAN MASJID (DKM) AL-LUQMAN";
+  const dkmTitle = profile.legalTitle;
   const dkmTitleWidth = fontBold.widthOfTextAtSize(dkmTitle, 13);
   page.drawText(dkmTitle, {
     x: (pageWidth - dkmTitleWidth) / 2,
@@ -131,7 +133,7 @@ export async function generateMonthlyReportPdf(data: MonthlyReportExportData): P
   });
   y -= 14;
 
-  const dkmAddress = "Jl. Mayjen Sutoyo, Kelurahan Soklat, Kecamatan Subang, Kabupaten Subang - Jawa Barat";
+  const dkmAddress = truncateText(profile.address, contentWidth, fontRegular, 8);
   const dkmAddressWidth = fontRegular.widthOfTextAtSize(dkmAddress, 8);
   page.drawText(dkmAddress, {
     x: (pageWidth - dkmAddressWidth) / 2,
@@ -462,7 +464,7 @@ export async function generateMonthlyReportPdf(data: MonthlyReportExportData): P
     y = pageHeight - 36;
   }
 
-  const signDateStr = `Subang, Akhir ${periodTitle}`;
+  const signDateStr = `${profile.city}, Akhir ${periodTitle}`;
   const signDateWidth = fontRegular.widthOfTextAtSize(signDateStr, 7.5);
   page.drawText(signDateStr, {
     x: pageWidth - marginX - signDateWidth,
@@ -482,12 +484,19 @@ export async function generateMonthlyReportPdf(data: MonthlyReportExportData): P
   page.drawText("Petugas Pembukuan,", { x: rightX + 25, y, size: 7.5, font: fontRegular, color: cMuted });
   y -= 10;
 
-  page.drawText("Ketua DKM Al-Luqman", { x: leftX + 20, y, size: 8, font: fontBold, color: cBlack });
+  page.drawText(truncateText(profile.chairpersonLabel, 140, fontBold, 8), { x: leftX + 10, y, size: 8, font: fontBold, color: cBlack });
   page.drawText("Bendahara DKM", { x: rightX + 35, y, size: 8, font: fontBold, color: cBlack });
   y -= 38; // ruang ttd
 
-  page.drawText("( .................................................... )", { x: leftX, y, size: 8, font: fontBold, color: cBlack });
+  const chairLine = profile.chairpersonName ? `( ${profile.chairpersonName} )` : "( .................................................... )";
+  page.drawText(chairLine, { x: leftX, y, size: 8, font: fontBold, color: cBlack });
   page.drawText("( .................................................... )", { x: rightX, y, size: 8, font: fontBold, color: cBlack });
+
+  if (profile.showWatermark) {
+    const wmText = "Dikelola dengan Masjid Archive";
+    const wmW = fontItalic.widthOfTextAtSize(wmText, 6.5);
+    page.drawText(wmText, { x: (pageWidth - wmW) / 2, y: 16, size: 6.5, font: fontItalic, color: cMuted });
+  }
 
   return await doc.save();
 }
@@ -496,6 +505,7 @@ export async function generateMonthlyReportPdf(data: MonthlyReportExportData): P
  * Generate native vector A4 PDF for Weekly Report
  */
 export async function generateWeeklyReportPdf(data: WeeklyReportExportData): Promise<Uint8Array> {
+  const profile = data.workspaceProfile ?? DEFAULT_EXPORT_PROFILE;
   const doc = await PDFDocument.create();
   const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
   const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -525,7 +535,7 @@ export async function generateWeeklyReportPdf(data: WeeklyReportExportData): Pro
   });
 
   // 1. KOP SURAT
-  const dkmTitle = "DEWAN KEMAKMURAN MASJID (DKM) AL-LUQMAN";
+  const dkmTitle = profile.legalTitle;
   const dkmTitleWidth = fontBold.widthOfTextAtSize(dkmTitle, 13);
   page.drawText(dkmTitle, {
     x: (pageWidth - dkmTitleWidth) / 2,
@@ -536,7 +546,7 @@ export async function generateWeeklyReportPdf(data: WeeklyReportExportData): Pro
   });
   y -= 14;
 
-  const dkmAddress = "Jl. Mayjen Sutoyo, Kelurahan Soklat, Kecamatan Subang, Kabupaten Subang - Jawa Barat";
+  const dkmAddress = truncateText(profile.address, contentWidth, fontRegular, 8);
   const dkmAddressWidth = fontRegular.widthOfTextAtSize(dkmAddress, 8);
   page.drawText(dkmAddress, {
     x: (pageWidth - dkmAddressWidth) / 2,
@@ -855,7 +865,7 @@ export async function generateWeeklyReportPdf(data: WeeklyReportExportData): Pro
     y = pageHeight - 36;
   }
 
-  const signDateStr = `Subang, ${reportDateFormatted}`;
+  const signDateStr = `${profile.city}, ${reportDateFormatted}`;
   const signDateWidth = fontRegular.widthOfTextAtSize(signDateStr, 7.5);
   page.drawText(signDateStr, {
     x: pageWidth - marginX - signDateWidth,
@@ -874,13 +884,20 @@ export async function generateWeeklyReportPdf(data: WeeklyReportExportData): Pro
   page.drawText("Petugas Pembukuan,", { x: rightX + 25, y, size: 7.5, font: fontRegular, color: cMuted });
   y -= 10;
 
-  page.drawText("Ketua DKM Al-Luqman", { x: leftX + 20, y, size: 8, font: fontBold, color: cBlack });
+  page.drawText(truncateText(profile.chairpersonLabel, 140, fontBold, 8), { x: leftX + 10, y, size: 8, font: fontBold, color: cBlack });
   page.drawText("Bendahara DKM", { x: rightX + 35, y, size: 8, font: fontBold, color: cBlack });
   y -= 38;
 
-  page.drawText("( .................................................... )", { x: leftX, y, size: 8, font: fontBold, color: cBlack });
+  const chairLine = profile.chairpersonName ? `( ${profile.chairpersonName} )` : "( .................................................... )";
+  page.drawText(chairLine, { x: leftX, y, size: 8, font: fontBold, color: cBlack });
   const uploaderName = `( ${data.uploadedByName || "Pengurus DKM"} )`;
   page.drawText(uploaderName, { x: rightX + (140 - fontBold.widthOfTextAtSize(uploaderName, 8)) / 2, y, size: 8, font: fontBold, color: cBlack });
+
+  if (profile.showWatermark) {
+    const wmText = "Dikelola dengan Masjid Archive";
+    const wmW = fontItalic.widthOfTextAtSize(wmText, 6.5);
+    page.drawText(wmText, { x: (pageWidth - wmW) / 2, y: 16, size: 6.5, font: fontItalic, color: cMuted });
+  }
 
   return await doc.save();
 }
@@ -909,6 +926,7 @@ export interface DrawLedgerTableOptions {
   year?: number;
   isAppendix?: boolean;
   totalLabel?: string;
+  legalTitle?: string;
   fonts: {
     fontRegular: PDFFont;
     fontBold: PDFFont;
@@ -1049,7 +1067,7 @@ export function drawLedgerTable(options: DrawLedgerTableOptions): { lastPage: PD
       });
       curY -= 12;
 
-      p.drawText(`Dewan Kemakmuran Masjid (DKM) Al-Luqman — Buku Kas Terverifikasi (${transactions.length} Mutasi Transaksi)`, {
+      p.drawText(`${options.legalTitle || "Dewan Kemakmuran Masjid (DKM)"} - Buku Kas Terverifikasi (${transactions.length} Mutasi Transaksi)`, {
         x: marginX,
         y: curY,
         size: 7.5,
@@ -1368,9 +1386,10 @@ export async function generateYearlyReportPdf(data: YearlyReportExportData): Pro
 
   const page = doc.addPage([pageWidth, pageHeight]);
   let y = pageHeight - 36;
+  const profile = data.workspaceProfile ?? DEFAULT_EXPORT_PROFILE;
 
   // 1. KOP SURAT
-  const dkmTitle = "DEWAN KEMAKMURAN MASJID (DKM) AL-LUQMAN";
+  const dkmTitle = profile.legalTitle;
   const dkmTitleWidth = fontBold.widthOfTextAtSize(dkmTitle, 13);
   page.drawText(dkmTitle, {
     x: (pageWidth - dkmTitleWidth) / 2,
@@ -1381,7 +1400,7 @@ export async function generateYearlyReportPdf(data: YearlyReportExportData): Pro
   });
   y -= 14;
 
-  const dkmAddress = "Jl. Mayjen Sutoyo, Kelurahan Soklat, Kecamatan Subang, Kabupaten Subang - Jawa Barat";
+  const dkmAddress = truncateText(profile.address, contentWidth, fontRegular, 8);
   const dkmAddressWidth = fontRegular.widthOfTextAtSize(dkmAddress, 8);
   page.drawText(dkmAddress, {
     x: (pageWidth - dkmAddressWidth) / 2,
@@ -1641,7 +1660,7 @@ export async function generateYearlyReportPdf(data: YearlyReportExportData): Pro
   y -= 32;
 
   // 5. PENGESAHAN TANDA TANGAN RESMI REKAPITULASI TAHUNAN (DI BAWAH TABEL I HALAMAN 1)
-  const signDateStr = `Subang, 31 Desember ${data.year}`;
+  const signDateStr = `${profile.city}, 31 Desember ${data.year}`;
   const signDateWidth = fontRegular.widthOfTextAtSize(signDateStr, 8);
   page.drawText(signDateStr, {
     x: pageWidth - marginX - signDateWidth,
@@ -1660,15 +1679,16 @@ export async function generateYearlyReportPdf(data: YearlyReportExportData): Pro
   page.drawText("Petugas Pembukuan,", { x: rightX + 25, y, size: 7.5, font: fontRegular, color: cMuted });
   y -= 10;
 
-  page.drawText("Ketua DKM Al-Luqman", { x: leftX + 20, y, size: 8, font: fontBold, color: cBlack });
+  page.drawText(truncateText(profile.chairpersonLabel, 140, fontBold, 8), { x: leftX + 10, y, size: 8, font: fontBold, color: cBlack });
   page.drawText("Bendahara DKM", { x: rightX + 35, y, size: 8, font: fontBold, color: cBlack });
   y -= 42; // ruang tanda tangan lapang
 
-  page.drawText("( .................................................... )", { x: leftX, y, size: 8, font: fontBold, color: cBlack });
+  const chairLine = profile.chairpersonName ? `( ${profile.chairpersonName} )` : "( .................................................... )";
+  page.drawText(chairLine, { x: leftX, y, size: 8, font: fontBold, color: cBlack });
   page.drawText("( .................................................... )", { x: rightX, y, size: 8, font: fontBold, color: cBlack });
 
   // Catatan kaki Halaman 1
-  page.drawText("* Lembar Ringkasan Eksekutif Kas Tahunan DKM Al-Luqman (Siap Mading). Rincian mutasi kas terlampir pada lembar berikutnya.", {
+  page.drawText(`* Lembar Ringkasan Eksekutif Kas Tahunan DKM ${profile.name} (Siap Mading). Rincian mutasi kas terlampir pada lembar berikutnya.`, {
     x: marginX,
     y: 24,
     size: 6.5,
@@ -1695,6 +1715,7 @@ export async function generateYearlyReportPdf(data: YearlyReportExportData): Pro
     year: data.year,
     isAppendix: true,
     totalLabel: `TOTAL MUTASI SELURUH TAHUN ${data.year}`,
+    legalTitle: profile.legalTitle,
     fonts: { fontRegular, fontBold, fontItalic },
     dimensions: { pageWidth, pageHeight, marginX, contentWidth },
   });
@@ -1707,7 +1728,7 @@ export async function generateYearlyReportPdf(data: YearlyReportExportData): Pro
     activePage = doc.addPage([pageWidth, pageHeight]);
     activeY = pageHeight - 36;
   }
-  activePage.drawText(`Subang, 31 Desember ${data.year} — Lembar Buku Besar Mutasi Kas Terverifikasi DKM Al-Luqman Subang.`, {
+  activePage.drawText(`${profile.city}, 31 Desember ${data.year} - Lembar Buku Besar Mutasi Kas Terverifikasi DKM ${profile.name}.`, {
     x: marginX,
     y: Math.max(activeY - 16, 34),
     size: 7,
@@ -1744,7 +1765,7 @@ export async function generateYearlyReportPdf(data: YearlyReportExportData): Pro
         color: rgb(0.761, 0.788, 0.733),
       });
 
-      p.drawText(`DKM Masjid Al-Luqman — Dokumen Lampiran Kas Tahun ${data.year}`, {
+      p.drawText(`DKM ${profile.name} - Dokumen Lampiran Kas Tahun ${data.year}${profile.showWatermark ? " (Dikelola dengan Masjid Archive)" : ""}`, {
         x: marginX,
         y: 16,
         size: 7,

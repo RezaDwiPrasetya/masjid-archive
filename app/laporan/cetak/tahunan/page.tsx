@@ -1,5 +1,7 @@
 import { PrintActionBar } from "@/components/print-action-bar";
 import { getYearlyReportAggregatedData } from "@/lib/yearly-report";
+import { getActiveOrDefaultWorkspace } from "@/lib/server-workspace";
+import { toExportProfile } from "@/lib/workspace-profile";
 
 export const dynamic = "force-dynamic";
 
@@ -11,9 +13,10 @@ export async function generateMetadata({ searchParams }: CetakTahunanPageProps) 
   const { year: qYear } = await searchParams;
   const now = new Date();
   const year = parseInt(qYear || String(now.getFullYear()), 10);
+  const { workspace } = await getActiveOrDefaultWorkspace();
   return {
-    title: `Laporan Kas Tahunan ${year} - DKM Masjid Al-Luqman`,
-    description: `Rekapitulasi pembukuan kas tahunan DKM Masjid Al-Luqman periode tahun ${year}.`,
+    title: `Laporan Kas Tahunan ${year} - ${workspace.name}`,
+    description: `Rekapitulasi pembukuan kas tahunan ${workspace.name} periode tahun ${year}.`,
   };
 }
 
@@ -22,7 +25,9 @@ export default async function CetakLaporanTahunanPage({ searchParams }: CetakTah
   const now = new Date();
   const year = parseInt(qYear || String(now.getFullYear()), 10);
 
-  const data = await getYearlyReportAggregatedData(year);
+  const { workspace } = await getActiveOrDefaultWorkspace();
+  const profile = toExportProfile(workspace);
+  const data = await getYearlyReportAggregatedData(workspace.id, year);
 
   const fmt = (n: number) =>
     new Intl.NumberFormat("id-ID", {
@@ -59,10 +64,10 @@ export default async function CetakLaporanTahunanPage({ searchParams }: CetakTah
             </svg>
             <div>
               <h1 className="text-xl sm:text-2xl print:text-base font-black uppercase tracking-wider text-neutral-900">
-                Dewan Kemakmuran Masjid (DKM) Al-Luqman
+                {profile.legalTitle}
               </h1>
               <p className="text-xs sm:text-sm print:text-[11px] font-medium text-neutral-700">
-                Jl. Mayjen Sutoyo, Kelurahan Soklat, Kecamatan Subang, Kabupaten Subang - Jawa Barat
+                {profile.address}
               </p>
             </div>
           </div>
@@ -305,15 +310,15 @@ export default async function CetakLaporanTahunanPage({ searchParams }: CetakTah
         {/* PENGESAHAN TANDA TANGAN DKM */}
         <section className="pt-3 print:pt-1 text-xs print:text-[10.5px] print:break-inside-avoid">
           <div className="flex justify-end mb-1.5 print:mb-0.5">
-            <p className="text-neutral-700">Subang, 31 Desember {year}</p>
+            <p className="text-neutral-700">{profile.city}, 31 Desember {year}</p>
           </div>
           <div className="grid grid-cols-2 gap-8 text-center pt-1 print:pt-0.5">
             <div>
               <p className="font-semibold text-neutral-700">Mengetahui,</p>
-              <p className="font-bold text-neutral-900">Ketua DKM Al-Luqman</p>
+              <p className="font-bold text-neutral-900">{profile.chairpersonLabel}</p>
               <div className="h-20 sm:h-24 print:h-12" />
               <p className="font-bold underline text-neutral-900">
-                ( .................................................... )
+                {profile.chairpersonName ? `( ${profile.chairpersonName} )` : "( .................................................... )"}
               </p>
             </div>
             <div>

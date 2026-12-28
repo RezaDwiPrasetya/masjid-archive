@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Script from "next/script";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
@@ -16,6 +17,9 @@ import {
   FlaskConical,
   ArrowRight,
   Lock,
+  Users,
+  FileText,
+  QrCode,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { PageShell } from "@/components/page-shell";
@@ -63,12 +67,23 @@ interface EntitlementData {
     limitBytes: number;
     remainingBytes: number;
   };
+  planLimits?: {
+    maxMembers: number;
+    memberCount: number;
+    maxReportsPerMonth: number | null;
+    reportsThisMonth: number;
+    publicArchiveMonths: number | null;
+    showWatermark: boolean;
+  };
   entitlements: {
     canExtractAi: boolean;
     canUploadMore: boolean;
+    canCreateReport?: boolean;
+    canAddMember?: boolean;
     canAutoCategorize: boolean;
     canManageTreasury: boolean;
     canExportYearly: boolean;
+    showWatermark?: boolean;
   };
 }
 
@@ -103,7 +118,7 @@ const SOURCE_MESSAGES: Record<string, { title: string; desc: string }> = {
     desc: "Aktifkan Paket Pro untuk mencatat setor/tarik kas brankas ke rekening bank dan mengubah kanal transaksi.",
   },
   renewal: {
-    title: "Perpanjang Paket Pro DKM Masjid Al-Luqman",
+    title: "Perpanjang Paket Pro DKM Masjid Archive",
     desc: "Lakukan perpanjangan manual via QRIS atau Transfer Virtual Account Bank agar fitur Pro tetap aktif tanpa jeda.",
   },
 };
@@ -123,7 +138,7 @@ function formatRupiah(amount: number): string {
 }
 
 function formatDate(iso: string | null): string {
-  if (!iso) return "—";
+  if (!iso) return "-";
   return new Date(iso).toLocaleDateString("id-ID", {
     day: "numeric",
     month: "short",
@@ -148,7 +163,7 @@ const STATUS_BADGE: Record<
   PAST_DUE: {
     label: "Masa Tenggang (Past Due)",
     className: "bg-amber-400/25 text-amber-100 border border-amber-300/50",
-    desc: "Masa aktif berakhir. Akses Pro masih aman selama Masa Tenggang 7 hari — segera perpanjang.",
+    desc: "Masa aktif berakhir. Akses Pro masih aman selama Masa Tenggang 7 hari, segera perpanjang.",
   },
   CANCELLED: {
     label: "Perpanjangan Dihentikan",
@@ -188,6 +203,7 @@ export function SubscriptionClient({
   const [cancellingOrderId, setCancellingOrderId] = React.useState<string | null>(null);
   const [cancelling, setCancelling] = React.useState(false);
   const [simulating, setSimulating] = React.useState<string | null>(null);
+  const [billingCycle, setBillingCycle] = React.useState<"PRO_YEARLY" | "PRO_MONTHLY">("PRO_YEARLY");
   const [banner, setBanner] = React.useState<{
     type: "success" | "pending" | "error";
     text: string;
@@ -253,7 +269,7 @@ export function SubscriptionClient({
             await loadAll();
             setBanner({
               type: "pending",
-              text: `Jendela pembayaran ditutup. Order ${orderId} masih menunggu — klik "Lanjutkan Bayar" atau "Cek Status".`,
+              text: `Jendela pembayaran ditutup. Order ${orderId} masih menunggu. Klik "Lanjutkan Bayar" atau "Cek Status".`,
             });
           },
         });
@@ -461,20 +477,20 @@ export function SubscriptionClient({
               )}
             </div>
 
-            {/* Meteran Kuota AI & Storage */}
+            {/* Meteran Kuota AI, Storage, Pengurus & Laporan */}
             {data && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full lg:w-[420px] shrink-0">
-                <div className="rounded-2xl bg-white/10 border border-white/15 p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full lg:w-[440px] shrink-0">
+                <div className="rounded-2xl bg-white/10 border border-white/15 p-3.5">
                   <div className="flex items-center justify-between text-xs text-emerald-100 mb-1.5">
                     <span className="inline-flex items-center gap-1.5 font-semibold">
-                      <Sparkles size={14} /> Kuota AI Tulisan Tangan
+                      <Sparkles size={13} /> Kuota AI
                     </span>
-                    <span className="font-bold">
+                    <span className="font-bold tabular-nums">
                       {data.aiQuota.used}/{data.aiQuota.limit}{" "}
                       {data.aiQuota.limitType === "TOTAL" ? "total" : "/bln"}
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-white/15 overflow-hidden">
+                  <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all ${
                         aiPct >= 100 ? "bg-rose-400" : "bg-emerald-300"
@@ -482,22 +498,22 @@ export function SubscriptionClient({
                       style={{ width: `${aiPct}%` }}
                     />
                   </div>
-                  <p className="text-[11px] text-emerald-100/75 mt-1.5">
-                    Excel & PDF teks rapi gratis 0 kuota AI.
+                  <p className="text-[11px] text-emerald-100/75 mt-1">
+                    Excel &amp; PDF teks rapi gratis 0 kuota.
                   </p>
                 </div>
 
-                <div className="rounded-2xl bg-white/10 border border-white/15 p-4">
+                <div className="rounded-2xl bg-white/10 border border-white/15 p-3.5">
                   <div className="flex items-center justify-between text-xs text-emerald-100 mb-1.5">
                     <span className="inline-flex items-center gap-1.5 font-semibold">
-                      <HardDrive size={14} /> Storage Arsip
+                      <HardDrive size={13} /> Storage
                     </span>
-                    <span className="font-bold">
+                    <span className="font-bold tabular-nums">
                       {formatBytes(data.storageQuota.usedBytes)} /{" "}
                       {formatBytes(data.storageQuota.limitBytes)}
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-white/15 overflow-hidden">
+                  <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all ${
                         storagePct >= 90 ? "bg-amber-300" : "bg-emerald-300"
@@ -505,10 +521,45 @@ export function SubscriptionClient({
                       style={{ width: `${storagePct}%` }}
                     />
                   </div>
-                  <p className="text-[11px] text-emerald-100/75 mt-1.5">
-                    Kompresi WebP hemat ~85% kuota.
+                  <p className="text-[11px] text-emerald-100/75 mt-1">
+                    Kompresi WebP hemat ~85% ruang.
                   </p>
                 </div>
+
+                {data.planLimits && (
+                  <>
+                    <div className="rounded-2xl bg-white/10 border border-white/15 p-3.5">
+                      <div className="flex items-center justify-between text-xs text-emerald-100">
+                        <span className="inline-flex items-center gap-1.5 font-semibold">
+                          <Users size={13} /> Pengurus
+                        </span>
+                        <span className="font-bold tabular-nums">
+                          {data.planLimits.memberCount}/{data.planLimits.maxMembers}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-emerald-100/75 mt-1">
+                        Starter maks 2, Pro maks 5 pengurus.
+                      </p>
+                    </div>
+
+                    <div className="rounded-2xl bg-white/10 border border-white/15 p-3.5">
+                      <div className="flex items-center justify-between text-xs text-emerald-100">
+                        <span className="inline-flex items-center gap-1.5 font-semibold">
+                          <FileText size={13} /> Laporan Bulan Ini
+                        </span>
+                        <span className="font-bold tabular-nums">
+                          {data.planLimits.reportsThisMonth}/
+                          {data.planLimits.maxReportsPerMonth ?? "Tanpa batas"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-emerald-100/75 mt-1">
+                        {data.planLimits.publicArchiveMonths !== null
+                          ? `Arsip publik ${data.planLimits.publicArchiveMonths} bulan terakhir.`
+                          : "Seluruh arsip publik terbuka."}
+                      </p>
+                    </div>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -610,157 +661,178 @@ export function SubscriptionClient({
           </div>
         )}
 
-        {/* Pilihan Paket */}
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {/* Starter */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 flex flex-col justify-between shadow-xs">
-            <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Paket Dasar
-              </span>
-              <h2 className="text-xl font-bold text-slate-900 mt-1">Starter</h2>
-              <p className="text-3xl font-extrabold text-slate-900 mt-3">
-                Rp0 <span className="text-xs font-normal text-slate-500">/ selamanya</span>
-              </p>
-              <ul className="mt-5 space-y-2.5 text-xs text-slate-700">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                  Portal transparansi jemaah gratis selamanya
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                  Impor Excel & PDF teks digital tanpa batas AI
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                  4x percobaan AI foto tulisan tangan
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                  Storage arsip hingga 50 MB
-                </li>
-                <li className="flex items-center gap-2 text-slate-400">
-                  <Lock size={15} className="shrink-0" />
-                  Ekspor Tahunan & Mutasi Tunai ↔ Bank terkunci
-                </li>
-              </ul>
+        {/* Pilihan Paket (Ketat 2 Tier: Starter vs Pro DKM) */}
+        <section className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+            {/* Tier 1: Starter */}
+            <div className="rounded-3xl border border-[#d0dbd2] bg-white p-6 sm:p-7 flex flex-col justify-between shadow-xs">
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Paket Dasar
+                </span>
+                <h2 className="text-xl font-bold text-[#111a14] mt-1">Starter</h2>
+                <p className="text-3xl font-extrabold text-[#111a14] mt-3 tabular-nums">
+                  Rp0 <span className="text-xs font-normal text-slate-500">/ selamanya</span>
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Cocok untuk uji coba bersama bendahara sebelum migrasi penuh.
+                </p>
+                <ul className="mt-5 space-y-2.5 text-xs sm:text-sm text-slate-700">
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 size={16} className="text-emerald-700 shrink-0 mt-0.5" />
+                    <span>Maksimal <strong>2 pengurus</strong> (Owner + Bendahara)</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 size={16} className="text-emerald-700 shrink-0 mt-0.5" />
+                    <span><strong>4x ekstraksi AI</strong> tulisan tangan (total)</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 size={16} className="text-emerald-700 shrink-0 mt-0.5" />
+                    <span>Storage arsip <strong>50 MB</strong> &amp; maks <strong>2 laporan/bulan</strong></span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 size={16} className="text-emerald-700 shrink-0 mt-0.5" />
+                    <span>Impor Excel &amp; PDF teks digital tanpa batas AI</span>
+                  </li>
+                  <li className="flex items-start gap-2 text-slate-500">
+                    <Lock size={15} className="shrink-0 mt-0.5" />
+                    <span>Portal publik tampil 3 bulan terakhir (data lama tetap aman) + watermark kecil</span>
+                  </li>
+                  <li className="flex items-start gap-2 text-slate-500">
+                    <Lock size={15} className="shrink-0 mt-0.5" />
+                    <span>Ekspor Tahunan, Mutasi Tunai/Bank &amp; privasi nama donatur terkunci</span>
+                  </li>
+                </ul>
+              </div>
+              <div className="mt-6 pt-4 border-t border-slate-100">
+                <span className="inline-flex w-full justify-center py-2.5 rounded-xl bg-slate-100 text-slate-600 text-xs font-semibold">
+                  {!data?.hasProAccess ? "Paket Aktif Saat Ini" : "Paket Bawaan"}
+                </span>
+              </div>
             </div>
-            <div className="mt-6 pt-4 border-t border-slate-100">
-              <span className="inline-flex w-full justify-center py-2.5 rounded-xl bg-slate-100 text-slate-600 text-xs font-semibold">
-                {!data?.hasProAccess ? "Paket Aktif Saat Ini" : "Paket Bawaan"}
-              </span>
+
+            {/* Tier 2: Pro DKM (Tahunan / Bulanan toggle) */}
+            <div className="rounded-3xl bg-[#0e3824] text-white p-6 sm:p-7 flex flex-col justify-between shadow-md">
+              <div>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#c2eed0]">
+                    Paling Direkomendasikan
+                  </span>
+                  <div className="inline-flex rounded-xl bg-white/10 p-1 border border-white/15">
+                    <button
+                      type="button"
+                      onClick={() => setBillingCycle("PRO_YEARLY")}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        billingCycle === "PRO_YEARLY"
+                          ? "bg-white text-[#0e3824]"
+                          : "text-emerald-100 hover:text-white"
+                      }`}
+                    >
+                      Tahunan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBillingCycle("PRO_MONTHLY")}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        billingCycle === "PRO_MONTHLY"
+                          ? "bg-white text-[#0e3824]"
+                          : "text-emerald-100 hover:text-white"
+                      }`}
+                    >
+                      Bulanan
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5 mt-3 flex-wrap">
+                  <h2 className="text-xl font-bold">Pro DKM</h2>
+                  {billingCycle === "PRO_YEARLY" && (
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#b8860b] text-white">
+                      Hemat 2 Bulan (16,7%)
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-3xl sm:text-4xl font-extrabold mt-2 tabular-nums">
+                  {billingCycle === "PRO_YEARLY" ? "Rp490.000" : "Rp49.000"}{" "}
+                  <span className="text-xs font-normal text-[#c2eed0]">
+                    {billingCycle === "PRO_YEARLY" ? "/ tahun (365 hari)" : "/ bulan (30 hari)"}
+                  </span>
+                </p>
+                <p className="text-xs text-[#c2eed0] mt-1">
+                  {billingCycle === "PRO_YEARLY"
+                    ? "Hemat Rp98.000 dibanding bayar bulanan. Ideal untuk anggaran tahunan DKM."
+                    : "Setara ~Rp12.250 per pekan. Tanpa auto-debit, bebas PayLater."}
+                </p>
+
+                <ul className="mt-5 space-y-2.5 text-xs sm:text-sm text-white/95">
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 size={16} className="text-[#c2eed0] shrink-0 mt-0.5" />
+                    <span>Hingga <strong>5 pengurus</strong> dalam satu masjid</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 size={16} className="text-[#c2eed0] shrink-0 mt-0.5" />
+                    <span><strong>50 ekstraksi AI</strong> foto tulisan tangan / bulan</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 size={16} className="text-[#c2eed0] shrink-0 mt-0.5" />
+                    <span><strong>10 GB</strong> storage arsip &amp; laporan mingguan tanpa batas</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 size={16} className="text-[#c2eed0] shrink-0 mt-0.5" />
+                    <span>Arsip publik penuh <strong>tanpa watermark</strong></span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 size={16} className="text-[#c2eed0] shrink-0 mt-0.5" />
+                    <span>Ekspor PDF A4 &amp; Excel Tahunan, auto-kategorisasi, dan mutasi kas tunai/bank</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 size={16} className="text-[#c2eed0] shrink-0 mt-0.5" />
+                    <span>Kontrol privasi nama donatur di portal publik</span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="mt-6 pt-4 border-t border-white/15 space-y-2.5">
+                <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-[11px] text-[#c2eed0] flex items-center gap-2">
+                  <QrCode size={14} className="shrink-0" />
+                  <span>
+                    Disarankan membayar dengan <strong>QRIS</strong> agar lebih hemat biaya admin dibanding Virtual Account.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={loading || checkoutLoading !== null}
+                  onClick={() => handleCheckout(billingCycle)}
+                  className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-white text-[#0e3824] text-xs sm:text-sm font-bold hover:bg-[#edf2eb] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <CreditCard size={16} />
+                  {checkoutLoading === billingCycle
+                    ? "Menyiapkan Snap..."
+                    : data?.hasProAccess
+                    ? billingCycle === "PRO_YEARLY"
+                      ? "Perpanjang 365 Hari (+Rp490rb)"
+                      : "Perpanjang 30 Hari (+Rp49rb)"
+                    : billingCycle === "PRO_YEARLY"
+                    ? "Pilih Pro Tahunan (Rp490rb)"
+                    : "Pilih Pro Bulanan (Rp49rb)"}
+                  <ArrowRight size={15} />
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Pro Bulanan */}
-          <div className="rounded-2xl border-2 border-[#0e3824] bg-white p-6 flex flex-col justify-between shadow-sm">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                  Paling Fleksibel
-                </span>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                  30 Hari
-                </span>
-              </div>
-              <h2 className="text-xl font-bold text-slate-900 mt-1">Pro DKM Bulanan</h2>
-              <p className="text-3xl font-extrabold text-[#0e3824] mt-3">
-                Rp49.000 <span className="text-xs font-normal text-slate-500">/ bulan</span>
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                Setara ~Rp12.250 / pekan · bayar via QRIS / VA Bank
-              </p>
-              <ul className="mt-5 space-y-2.5 text-xs text-slate-700">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                  <strong>50 ekstraksi AI</strong> foto tulisan tangan / bulan
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                  <strong>10 GB</strong> kapasitas storage arsip WebP/PDF
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                  Auto-kategorisasi pengeluaran AI (7 pos)
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                  Manajemen mutasi Kas Tunai ↔ Bank/QRIS
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                  Ekspor PDF A4 & Excel Tahunan (12 bulan)
-                </li>
-              </ul>
-            </div>
-            <div className="mt-6 pt-4 border-t border-slate-100">
-              <button
-                type="button"
-                disabled={loading || checkoutLoading !== null}
-                onClick={() => handleCheckout("PRO_MONTHLY")}
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#0e3824] text-white text-xs font-bold hover:bg-emerald-900 transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <CreditCard size={15} />
-                {checkoutLoading === "PRO_MONTHLY"
-                  ? "Menyiapkan Snap..."
-                  : data?.hasProAccess
-                  ? "Perpanjang 30 Hari (+Rp49rb)"
-                  : "Pilih Pro Bulanan"}
-                <ArrowRight size={14} />
-              </button>
-            </div>
-          </div>
-
-          {/* Pro Tahunan */}
-          <div className="rounded-2xl border border-emerald-300 bg-emerald-50/40 p-6 flex flex-col justify-between shadow-xs">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-                  Hemat 2 Bulan
-                </span>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                  Diskon 16,7%
-                </span>
-              </div>
-              <h2 className="text-xl font-bold text-slate-900 mt-1">Pro DKM Tahunan</h2>
-              <p className="text-3xl font-extrabold text-[#0e3824] mt-3">
-                Rp490.000 <span className="text-xs font-normal text-slate-500">/ tahun</span>
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                Hemat Rp98.000 dibanding bayar bulanan
-              </p>
-              <ul className="mt-5 space-y-2.5 text-xs text-slate-700">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                  Semua fitur Pro DKM selama <strong>365 hari</strong>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                  Ideal untuk anggaran tahunan DKM / Yayasan
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                  Tanpa auto-debit, bebas PayLater (syariah)
-                </li>
-              </ul>
-            </div>
-            <div className="mt-6 pt-4 border-t border-emerald-200/70">
-              <button
-                type="button"
-                disabled={loading || checkoutLoading !== null}
-                onClick={() => handleCheckout("PRO_YEARLY")}
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <CreditCard size={15} />
-                {checkoutLoading === "PRO_YEARLY"
-                  ? "Menyiapkan Snap..."
-                  : data?.hasProAccess
-                  ? "Tambah 365 Hari (+Rp490rb)"
-                  : "Pilih Pro Tahunan"}
-                <ArrowRight size={14} />
-              </button>
-            </div>
-          </div>
+          <p className="text-[11px] text-center text-slate-500">
+            Dengan berlangganan, Anda menyetujui{" "}
+            <Link href="/legal/syarat" className="font-semibold text-[#0e3824] hover:underline">
+              Syarat &amp; Ketentuan
+            </Link>{" "}
+            dan{" "}
+            <Link href="/legal/privasi" className="font-semibold text-[#0e3824] hover:underline">
+              Kebijakan Privasi
+            </Link>{" "}
+            Masjid Archive.
+          </p>
         </section>
 
         {/* Pengelolaan Paket Aktif (Cancel) */}
@@ -819,7 +891,7 @@ export function SubscriptionClient({
                       <td className="py-3 pr-4 font-mono text-[11px] text-slate-800">{o.orderId}</td>
                       <td className="py-3 pr-4 font-medium">{o.planCode}</td>
                       <td className="py-3 pr-4 font-semibold">{formatRupiah(o.grossAmount)}</td>
-                      <td className="py-3 pr-4 uppercase text-slate-600">{o.paymentType || "—"}</td>
+                      <td className="py-3 pr-4 uppercase text-slate-600">{o.paymentType || "-"}</td>
                       <td className="py-3 pr-4">
                         <span
                           className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${

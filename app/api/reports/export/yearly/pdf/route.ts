@@ -1,10 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
+import { safeGetServerSession } from "@/lib/auth";
 import { generateYearlyReportPdf } from "@/lib/export-pdf";
 import { getYearlyReportAggregatedData } from "@/lib/yearly-report";
 import { getWorkspaceEntitlement } from "@/lib/subscription";
+import { toExportProfile } from "@/lib/workspace-profile";
+import {
+  resolveApiReadWorkspace,
+  maskDonorNameIfPrivate,
+} from "@/lib/workspace-context";
 
 export async function GET(request: NextRequest) {
-  const entitlement = await getWorkspaceEntitlement();
+  const session = await safeGetServerSession();
+  const wsRes = await resolveApiReadWorkspace(request, session);
+  if (!wsRes.ok) {
+    return NextResponse.json({ error: wsRes.error }, { status: wsRes.status });
+  }
+  const workspaceId = wsRes.workspace.id;
+  const exposeDonorNames =
+    wsRes.isStaffViewer || wsRes.workspace.showDonorNamesPublicly;
+
+  const entitlement = await getWorkspaceEntitlement(workspaceId);
   if (!entitlement.entitlements.canExportYearly) {
     return NextResponse.json(
       {
@@ -26,10 +41,28 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const yearlyData = await getYearlyReportAggregatedData(year);
-  const pdfBytes = await generateYearlyReportPdf(yearlyData);
+  const yearlyData = await getYearlyReportAggregatedData(workspaceId, year);
+  const safeYearlyData = exposeDonorNames
+    ? yearlyData
+    : {
+        ...yearlyData,
+        transactions: yearlyData.transactions.map((t) => ({
+          ...t,
+          donorNameRaw: maskDonorNameIfPrivate(t.donorNameRaw, false),
+          donorNameCanonical: maskDonorNameIfPrivate(
+            t.donorNameCanonical,
+            false
+          ),
+        })),
+      };
 
-  const filename = `Rekap-Kas-Tahunan-Al-Luqman-${year}.pdf`;
+  const pdfBytes = await generateYearlyReportPdf({
+    ...safeYearlyData,
+    workspaceProfile: toExportProfile(wsRes.workspace, {
+      showWatermark: entitlement.entitlements.showWatermark,
+    }),
+  });
+  const filename = `Rekap-Kas-Tahunan-${wsRes.workspace.slug}-${year}.pdf`;
 
   return new NextResponse(Buffer.from(pdfBytes), {
     status: 200,

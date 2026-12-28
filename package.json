@@ -16,8 +16,11 @@
     "test:ui": "tsx scripts/test-pagination.ts && tsx scripts/test-navigation-and-redirect.ts && tsx scripts/test-mobile-responsiveness.ts",
     "test:v5": "tsx scripts/test-v5-functional.ts",
     "test:payment": "tsx scripts/test-payment-gateway.ts",
+    "test:tenant": "tsx scripts/test-tenant-isolation.ts",
+    "test:m3": "tsx scripts/test-saas-m3.ts",
+    "test:onboarding": "tsx scripts/test-saas-onboarding-auth.ts",
     "test:audit": "tsx scripts/audit-full-system.ts",
-    "test:all": "npm run test:auth && npm run test:files && npm run test:ai && npm run test:finance && npm run test:ui && npm run test:v5 && npm run test:payment && npm run test:audit"
+    "test:all": "npm run test:auth && npm run test:files && npm run test:ai && npm run test:finance && npm run test:ui && npm run test:v5 && npm run test:payment && npm run test:tenant && npm run test:m3 && npm run test:onboarding && npm run test:audit"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.3",

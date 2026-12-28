@@ -25,6 +25,8 @@ import {
   Crown,
   CreditCard,
   AlertTriangle,
+  Settings,
+  Building2,
 } from "lucide-react";
 import { useSession, signIn, signOut } from "next-auth/react";
 import { isStaff, isAdmin } from "@/lib/auth-guard";
@@ -55,15 +57,31 @@ function getSidebarServerSnapshot() {
   return false;
 }
 
+export interface AppShellPublicBrand {
+  name: string;
+  subtitle?: string | null;
+  slug?: string | null;
+  isDemo?: boolean;
+}
+
 export function AppShell({
   children,
   active,
+  publicBrand,
+  forcePublicMode = false,
 }: {
   children: React.ReactNode;
-  active: "/" | "/unggah" | "/cari" | "/pengguna" | "/dashboard" | "/donatur" | "/pengeluaran" | "/keuangan" | "/langganan";
+  active: "/" | "/unggah" | "/cari" | "/pengguna" | "/dashboard" | "/donatur" | "/pengeluaran" | "/keuangan" | "/langganan" | "/pengaturan";
+  publicBrand?: AppShellPublicBrand;
+  forcePublicMode?: boolean;
 }) {
   const { data: session } = useSession();
   const pathname = usePathname();
+  const publicHomeHref = publicBrand?.slug ? `/m/${publicBrand.slug}` : "/";
+  const publicBrandName = publicBrand?.name || "Masjid Archive";
+  const publicBrandSubtitle =
+    publicBrand?.subtitle ||
+    (publicBrand?.isDemo ? "Portal Demo Transparansi" : "Portal Transparansi Kas");
   const storedCollapsed = React.useSyncExternalStore(
     subscribeSidebarStorage,
     getSidebarSnapshot,
@@ -84,6 +102,13 @@ export function AppShell({
     daysRemaining: number | null;
     aiQuota: { used: number; limit: number; limitType: "TOTAL" | "MONTHLY" };
   } | null>(null);
+  const [workspaceInfo, setWorkspaceInfo] = React.useState<{
+    activeId: string;
+    activeName: string;
+    activeSlug: string;
+    items: Array<{ id: string; slug: string; name: string; role: string }>;
+  } | null>(null);
+  const [isSwitchingWorkspace, setIsSwitchingWorkspace] = React.useState(false);
 
   // Adjust optimistic active during render when prop changes (React recommended pattern)
   const [prevActive, setPrevActive] = React.useState(active);
@@ -106,8 +131,8 @@ export function AppShell({
     target: "beranda" | "#alokasi-belanja" | "#cek-infaq" | "#rekening-resmi" | "#arsip-laporan",
     e: React.MouseEvent
   ) => {
-    // Jika berada di luar beranda utama "/", biarkan browser bernavigasi normal ke rute target
-    if (pathname !== "/") {
+    // Jika berada di luar halaman beranda portal target, biarkan navigasi normal ke anchor tujuan
+    if (pathname !== publicHomeHref) {
       setActivePublicNav(target);
       return;
     }
@@ -137,10 +162,10 @@ export function AppShell({
   };
 
   // Penentuan menu publik aktif:
-  // - Di luar beranda ("/"), aktif ditentukan secara deterministik dari pathname/active prop
-  // - Di beranda ("/"), aktif dikontrol oleh scrollspy atau klik pengguna
-  const effectivePublicNav = pathname !== "/"
-    ? (pathname.startsWith("/laporan") || active === "/cari"
+  // - Di luar beranda portal target, aktif ditentukan dari pathname/active prop
+  // - Di beranda portal target, aktif dikontrol oleh scrollspy atau klik pengguna
+  const effectivePublicNav = pathname !== publicHomeHref
+    ? (pathname.startsWith("/laporan") || pathname.includes("/laporan/") || active === "/cari"
         ? "#arsip-laporan"
         : active === "/pengeluaran"
         ? "#alokasi-belanja"
@@ -151,7 +176,7 @@ export function AppShell({
 
   // Sinkronisasi ScrollSpy Akurat pada Beranda Publik
   React.useEffect(() => {
-    if (pathname !== "/" || typeof window === "undefined") {
+    if (pathname !== publicHomeHref || typeof window === "undefined") {
       return;
     }
 
@@ -198,7 +223,7 @@ export function AppShell({
       window.removeEventListener("hashchange", handleHashChange);
       if (navClickTimeoutRef.current) clearTimeout(navClickTimeoutRef.current);
     };
-  }, [pathname]);
+  }, [pathname, publicHomeHref]);
 
   const headerProfileRef = React.useRef<HTMLDivElement>(null);
   const headerNotificationRef = React.useRef<HTMLDivElement>(null);
@@ -241,47 +266,54 @@ export function AppShell({
   //   diawali dengan Dashboard (/dashboard), Unggah (/unggah), dan Keuangan (/keuangan).
   // - Publik / Jamaah (Tanpa Login): Mengutamakan keterbukaan informasi & sambutan
   //   diawali dengan Beranda (/ - portal transparansi kas umat).
-  if (isStaff(session)) {
+  const isPublicPortalView = forcePublicMode || !isStaff(session) || active === "/";
+  const publicBasePath = publicBrand?.slug ? `/m/${publicBrand.slug}` : "";
+
+  if (!isPublicPortalView && isStaff(session)) {
     navItems.push(
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { href: "/unggah", label: "Unggah", icon: ImagePlus },
       { href: "/keuangan", label: "Keuangan", icon: Wallet }
     );
   } else {
-    navItems.push({ href: "/", label: "Beranda", icon: Landmark });
+    navItems.push({ href: publicBasePath || "/", label: "Beranda", icon: Landmark });
   }
 
   // Rute transparansi kas & pencarian dokumen (Tersedia bagi semua pengguna)
   navItems.push(
-    { href: "/donatur", label: "Donatur", icon: HeartHandshake },
-    { href: "/pengeluaran", label: "Pengeluaran", icon: Receipt },
-    { href: "/cari", label: "Cari", icon: Search }
+    { href: `${publicBasePath}/donatur`, label: "Donatur", icon: HeartHandshake },
+    { href: `${publicBasePath}/pengeluaran`, label: "Pengeluaran", icon: Receipt },
+    { href: `${publicBasePath}/cari`, label: "Cari", icon: Search }
   );
 
-  // Rute Langganan khusus Staf DKM & Manajemen Pengguna khusus ADMIN
-  if (isStaff(session)) {
+  // Rute Langganan khusus Staf DKM & Manajemen Pengguna/Pengaturan khusus OWNER/ADMIN
+  if (!isPublicPortalView && isStaff(session)) {
     navItems.push({ href: "/langganan", label: "Langganan", icon: CreditCard });
   }
-  if (isAdmin(session)) {
+  if (!isPublicPortalView && isAdmin(session)) {
     navItems.push({ href: "/pengguna", label: "Pengguna", icon: Users });
+    navItems.push({ href: "/pengaturan", label: "Pengaturan", icon: Settings });
   }
 
   const role = session?.user?.role;
-  const userName = session?.user?.name || "Reza Dwi";
+  const userName = session?.user?.name || "Pengurus DKM";
   const userEmail = session?.user?.email;
 
   const currentActive = optimisticActive ?? active;
-  const activeIndex = navItems.findIndex((item) => item.href === currentActive);
+  const activeIndex = navItems.findIndex((item) => {
+    if (currentActive === "/") return item.href === (publicBasePath || "/");
+    return item.href === currentActive || item.href === `${publicBasePath}${currentActive}`;
+  });
   const safeActiveIndex = activeIndex >= 0 ? activeIndex : 0;
   const ActiveNavIcon = navItems[safeActiveIndex]?.icon ?? Landmark;
 
   // Penentuan mode tampilan:
-  // 1. Sesi Staf Operasional: Pengguna yang login dengan peran ADMIN/BENDAHARA menggunakan Sidebar
-  //    Desktop Emerald (kecuali saat berada di beranda publik active === "/").
-  // 2. Portal Publik Jemaah: Pengguna tamu/jemaah tanpa login (di seluruh rute) atau staf yang sedang
-  //    membuka beranda publik menggunakan Top Navbar Terpusat Full-Width tanpa sidebar samping.
+  // 1. Sesi Staf Operasional: Pengguna yang login dengan peran OWNER/ADMIN/BENDAHARA menggunakan Sidebar
+  //    Desktop Emerald (kecuali saat berada di beranda publik active === "/" atau forcePublicMode).
+  // 2. Portal Publik Jemaah: Pengguna tamu/jemaah tanpa login atau pratinjau portal publik memakai Top Navbar.
   const isStaffUser = isStaff(session);
-  const showStaffSidebar = isStaffUser && active !== "/";
+  const showStaffSidebar = isStaffUser && active !== "/" && !forcePublicMode;
+  const publicPortalLink = workspaceInfo?.activeSlug ? `/m/${workspaceInfo.activeSlug}` : "/?view=public";
 
   React.useEffect(() => {
     if (!isStaffUser) return;
@@ -300,10 +332,42 @@ export function AppShell({
         }
       })
       .catch(() => {});
+    fetch("/api/workspaces/current", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (activeReq && json?.workspace?.id) {
+          setWorkspaceInfo({
+            activeId: json.workspace.id,
+            activeName: json.workspace.name,
+            activeSlug: json.workspace.slug,
+            items: Array.isArray(json.workspaces) ? json.workspaces : [],
+          });
+        }
+      })
+      .catch(() => {});
     return () => {
       activeReq = false;
     };
   }, [isStaffUser, pathname]);
+
+  const handleSwitchWorkspace = async (workspaceId: string) => {
+    if (!workspaceInfo || workspaceId === workspaceInfo.activeId || isSwitchingWorkspace) return;
+    setIsSwitchingWorkspace(true);
+    try {
+      const res = await fetch("/api/workspaces/switch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceId }),
+      });
+      if (res.ok) {
+        window.location.href = "/dashboard";
+      } else {
+        setIsSwitchingWorkspace(false);
+      }
+    } catch {
+      setIsSwitchingWorkspace(false);
+    }
+  };
 
   const showRenewalBanner =
     isStaffUser &&
@@ -356,8 +420,8 @@ export function AppShell({
                   <span className="text-base font-bold tracking-tight text-white leading-tight font-sans truncate">
                     Masjid<span className="font-semibold text-primary-fixed">Archive</span>
                   </span>
-                  <span className="text-[9.5px] uppercase font-bold tracking-wider text-emerald-200/80 mt-0.5">
-                    Sistem Kas &amp; Arsip
+                  <span className="text-[9.5px] uppercase font-bold tracking-wider text-emerald-200/80 mt-0.5 truncate max-w-[155px]">
+                    {workspaceInfo?.activeName || "Sistem Kas & Arsip"}
                   </span>
                 </div>
               </Link>
@@ -385,6 +449,44 @@ export function AppShell({
               {isCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={18} />}
             </button>
           </div>
+
+          {/* Workspace Switcher (tampil bila pengurus terdaftar di lebih dari 1 masjid) */}
+          {workspaceInfo && workspaceInfo.items.length > 1 && (
+            <div className={`border-b border-white/10 ${isCollapsed ? "px-2 py-2 flex justify-center" : "px-3 py-2.5"}`}>
+              {!isCollapsed ? (
+                <label className="flex items-center gap-2 rounded-xl bg-white/10 border border-white/15 px-2.5 py-1.5 text-white">
+                  <Building2 size={14} className="text-emerald-200 shrink-0" />
+                  <select
+                    aria-label="Pilih masjid aktif"
+                    value={workspaceInfo.activeId}
+                    disabled={isSwitchingWorkspace}
+                    onChange={(e) => handleSwitchWorkspace(e.target.value)}
+                    className="w-full min-w-0 bg-transparent text-xs font-semibold text-white outline-none cursor-pointer disabled:opacity-60"
+                  >
+                    {workspaceInfo.items.map((item) => (
+                      <option key={item.id} value={item.id} className="text-slate-900 bg-white">
+                        {item.name} ({item.role})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isSwitchingWorkspace}
+                  onClick={() => {
+                    const idx = workspaceInfo.items.findIndex((i) => i.id === workspaceInfo.activeId);
+                    const next = workspaceInfo.items[(idx + 1) % workspaceInfo.items.length];
+                    if (next) handleSwitchWorkspace(next.id);
+                  }}
+                  title={`Masjid aktif: ${workspaceInfo.activeName} (klik untuk pindah)`}
+                  className="h-9 w-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 text-emerald-100 border border-white/15 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <Building2 size={16} />
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Menu Navigasi Utama (Bersih tanpa chevron dropdown yang membingungkan) */}
           <nav className={`space-y-1 pt-3 ${isCollapsed ? "px-2" : "px-3"}`}>
@@ -514,7 +616,7 @@ export function AppShell({
                           </Link>
                         )}
                         <Link
-                          href="/?view=public"
+                          href={publicPortalLink}
                           onClick={() => setIsSidebarProfileOpen(false)}
                           className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-emerald-800 transition-colors"
                         >
@@ -576,7 +678,7 @@ export function AppShell({
                           <CheckCircle2 size={15} className="text-emerald-600 mt-0.5 shrink-0" />
                           <div>
                             <p className="font-semibold text-slate-800 leading-tight">Kas Fisik &amp; Bank Tersinkron</p>
-                            <p className="text-[11px] text-slate-500 mt-0.5">Saldo kas DKM Al-Luqman terverifikasi mutasi internal.</p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">Saldo kas {workspaceInfo?.activeName || "DKM"} terverifikasi mutasi internal.</p>
                           </div>
                         </div>
                       </div>
@@ -624,7 +726,7 @@ export function AppShell({
                         <CheckCircle2 size={15} className="text-emerald-600 mt-0.5 shrink-0" />
                         <div>
                           <p className="font-semibold text-slate-800 leading-tight">Kas Fisik &amp; Bank Tersinkron</p>
-                          <p className="text-[11px] text-slate-500 mt-0.5">Saldo kas DKM Al-Luqman terverifikasi mutasi internal.</p>
+                          <p className="text-[11px] text-slate-500 mt-0.5">Saldo kas {workspaceInfo?.activeName || "DKM"} terverifikasi mutasi internal.</p>
                         </div>
                       </div>
                     </div>
@@ -677,7 +779,7 @@ export function AppShell({
                         </Link>
                       )}
                       <Link
-                        href="/?view=public"
+                        href={publicPortalLink}
                         onClick={() => setIsSidebarProfileOpen(false)}
                         className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-emerald-800 transition-colors"
                       >
@@ -748,41 +850,37 @@ export function AppShell({
         {/* DESKTOP PUBLIC CENTERED TOP NAVBAR (KHUSUS MODE PUBLIK)   */}
         {/* ========================================================= */}
         {!showStaffSidebar && (
-          /* ─────────────────────────────────────────────────────────────── *
-           * FULL SOLID NAVBAR — Desktop Public Portal                      *
-           * Full-width sticky solid header (like ASUS reference) without   *
-           * floating cards or vertical border dividers.                    *
-           * ─────────────────────────────────────────────────────────────── */
+          /* Full-width sticky solid header for Desktop Public Portal */
           <header className="hidden lg:block sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs">
             <div className="w-full flex items-stretch px-6 lg:px-10" style={{ minHeight: "64px" }}>
 
-              {/* ── LEFT: Brand identity (clean, no vertical divider) ── */}
+              {/* LEFT: Brand identity */}
               <div className="flex items-center gap-3 pr-6 shrink-0">
                 <MasjidEmblem className="h-10 w-10 shrink-0" />
                 <div className="flex flex-col min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-[15px] font-bold text-slate-900 tracking-tight leading-tight whitespace-nowrap">
-                      DKM Masjid Al-Luqman
+                      {publicBrandName}
                     </span>
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/80 font-semibold whitespace-nowrap">
-                      Portal Transparansi
+                      {publicBrand?.isDemo ? "Mode Demo" : "Portal Transparansi"}
                     </span>
                   </div>
                   <span className="text-[11px] text-slate-400 font-normal mt-0.5 whitespace-nowrap">
-                    Kel. Soklat, Subang &middot; Akuntabilitas Terbuka
+                    {publicBrandSubtitle}
                   </span>
                 </div>
               </div>
 
-              {/* ── CENTER: Navigation — fills remaining space, clean underline indicator ───── */}
+              {/* CENTER: Navigation */}
               <nav className="flex-1 flex items-stretch" aria-label="Navigasi Portal Publik">
                 {(
                   [
-                    { key: "beranda",          label: "Beranda",         href: "/" },
-                    { key: "#alokasi-belanja", label: "Alokasi Belanja", href: pathname === "/" ? "#alokasi-belanja" : "/#alokasi-belanja" },
-                    { key: "#cek-infaq",       label: "Cek Infaq Anda",  href: pathname === "/" ? "#cek-infaq"       : "/#cek-infaq" },
-                    { key: "#rekening-resmi",  label: "Salurkan Infaq",  href: pathname === "/" ? "#rekening-resmi"  : "/#rekening-resmi" },
-                    { key: "#arsip-laporan",   label: "Arsip Laporan",   href: pathname === "/" ? "#arsip-laporan"   : "/#arsip-laporan" },
+                    { key: "beranda",          label: "Beranda",         href: publicHomeHref },
+                    { key: "#alokasi-belanja", label: "Alokasi Belanja", href: pathname === publicHomeHref ? "#alokasi-belanja" : `${publicHomeHref}#alokasi-belanja` },
+                    { key: "#cek-infaq",       label: "Cek Infaq Anda",  href: pathname === publicHomeHref ? "#cek-infaq"       : `${publicHomeHref}#cek-infaq` },
+                    { key: "#rekening-resmi",  label: "Salurkan Infaq",  href: pathname === publicHomeHref ? "#rekening-resmi"  : `${publicHomeHref}#rekening-resmi` },
+                    { key: "#arsip-laporan",   label: "Arsip Laporan",   href: pathname === publicHomeHref ? "#arsip-laporan"   : `${publicHomeHref}#arsip-laporan` },
                   ] as { key: "beranda" | "#alokasi-belanja" | "#cek-infaq" | "#rekening-resmi" | "#arsip-laporan"; label: string; href: string }[]
                 ).map(({ key, label, href }) => {
                   const isActive = effectivePublicNav === key;
@@ -845,13 +943,19 @@ export function AppShell({
         {/* Header Khusus Mobile & Tablet (< lg). Di Desktop Disembunyikan (lg:hidden) */}
         <header className="lg:hidden sticky top-0 z-20 flex h-16 items-center justify-between border-b border-emerald-950/8 bg-white/95 backdrop-blur-md px-4 shadow-2xs">
           {/* Sisi Kiri: Brand Title Pada Tampilan Mobile */}
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 shrink-0">
-              <MasjidEmblem className="h-7 w-7" />
-              <span className="text-sm font-bold tracking-tight text-slate-900 truncate">
-                Masjid<span className="text-emerald-800">Archive</span>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Link href={showStaffSidebar ? "/dashboard" : publicHomeHref} className="flex items-center gap-2 min-w-0 shrink-0">
+              <MasjidEmblem className="h-7 w-7 shrink-0" />
+              <span className="text-sm font-bold tracking-tight text-slate-900 truncate max-w-[175px]">
+                {showStaffSidebar ? (
+                  <>
+                    Masjid<span className="text-emerald-800">Archive</span>
+                  </>
+                ) : (
+                  publicBrandName
+                )}
               </span>
-            </div>
+            </Link>
           </div>
 
           {/* Sisi Kanan: Lonceng Notifikasi & Lencana Profil DKM */}
@@ -884,7 +988,7 @@ export function AppShell({
                       <CheckCircle2 size={15} className="text-emerald-600 mt-0.5 shrink-0" />
                       <div>
                         <p className="font-semibold text-slate-800 leading-tight">Kas Fisik &amp; Bank Tersinkron</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">Saldo kas DKM Al-Luqman terverifikasi mutasi internal.</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">Saldo kas {workspaceInfo?.activeName || "DKM"} terverifikasi mutasi internal.</p>
                       </div>
                     </div>
                   </div>
@@ -932,7 +1036,7 @@ export function AppShell({
                       <div className="py-1">
                         <Link
                           href="/langganan"
-                          onClick={() => setIsSidebarProfileOpen(false)}
+                          onClick={() => setIsProfileMenuOpen(false)}
                           className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-emerald-800 transition-colors"
                         >
                           <span className="inline-flex items-center gap-2.5">
@@ -954,7 +1058,7 @@ export function AppShell({
                           </Link>
                         )}
                         <Link
-                          href="/?view=public"
+                          href={publicPortalLink}
                           onClick={() => setIsProfileMenuOpen(false)}
                           className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-emerald-800 transition-colors"
                         >

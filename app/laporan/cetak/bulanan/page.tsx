@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { prisma } from "@/lib/prisma";
 import { PrintActionBar } from "@/components/print-action-bar";
+import { getActiveOrDefaultWorkspace } from "@/lib/server-workspace";
+import { toExportProfile } from "@/lib/workspace-profile";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +22,10 @@ export async function generateMetadata({ searchParams }: CetakBulananPageProps):
   const month = parseInt(qMonth || String(now.getMonth() + 1), 10);
   const monthName = MONTH_NAMES[month - 1] || `Bulan ${month}`;
 
+  const { workspace } = await getActiveOrDefaultWorkspace();
   return {
-    title: `Laporan Kas ${monthName} ${year} - DKM Masjid Al-Luqman`,
-    description: `Lembar resmi cetak laporan kas mading Masjid Al-Luqman periode ${monthName} ${year}.`,
+    title: `Laporan Kas ${monthName} ${year} - ${workspace.name}`,
+    description: `Lembar resmi cetak laporan kas mading ${workspace.name} periode ${monthName} ${year}.`,
   };
 }
 
@@ -34,9 +37,12 @@ export default async function CetakLaporanBulananPage({ searchParams }: CetakBul
 
   const monthName = MONTH_NAMES[month - 1] || `Bulan ${month}`;
   const periodTitle = `${monthName} ${year}`;
+  const { workspace } = await getActiveOrDefaultWorkspace();
+  const profile = toExportProfile(workspace);
 
   const reports = await prisma.report.findMany({
     where: {
+      workspaceId: workspace.id,
       year,
       month,
     },
@@ -133,10 +139,10 @@ export default async function CetakLaporanBulananPage({ searchParams }: CetakBul
             </svg>
             <div>
               <h1 className="text-xl sm:text-2xl print:text-base font-black uppercase tracking-wider text-neutral-900">
-                Dewan Kemakmuran Masjid (DKM) Al-Luqman
+                {profile.legalTitle}
               </h1>
               <p className="text-xs sm:text-sm print:text-[11px] font-medium text-neutral-700">
-                Jl. Mayjen Sutoyo, Kelurahan Soklat, Kecamatan Subang, Kabupaten Subang - Jawa Barat
+                {profile.address}
               </p>
             </div>
           </div>
@@ -283,15 +289,15 @@ export default async function CetakLaporanBulananPage({ searchParams }: CetakBul
         {/* PENGESAHAN */}
         <section className="pt-3 print:pt-1 text-xs print:text-[10.5px] print:break-inside-avoid">
           <div className="flex justify-end mb-1.5 print:mb-0.5">
-            <p className="text-neutral-700">Subang, Akhir {periodTitle}</p>
+            <p className="text-neutral-700">{profile.city}, Akhir {periodTitle}</p>
           </div>
           <div className="grid grid-cols-2 gap-8 text-center pt-1 print:pt-0.5">
             <div>
               <p className="font-semibold text-neutral-700">Mengetahui,</p>
-              <p className="font-bold text-neutral-900">Ketua DKM Al-Luqman</p>
+              <p className="font-bold text-neutral-900">{profile.chairpersonLabel}</p>
               <div className="h-20 sm:h-24 print:h-12" />
               <p className="font-bold underline text-neutral-900">
-                ( .................................................... )
+                {profile.chairpersonName ? `( ${profile.chairpersonName} )` : "( .................................................... )"}
               </p>
             </div>
             <div>

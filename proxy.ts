@@ -13,21 +13,24 @@ export async function proxy(request: NextRequest) {
 
   const role = (token.role as string | undefined)?.trim().toUpperCase();
 
-  // Rute /dashboard, /unggah, & /langganan khusus staf DKM (ADMIN atau BENDAHARA)
+  // Rute /dashboard, /unggah, & /langganan khusus staf DKM (OWNER, ADMIN, atau BENDAHARA)
   if (
     request.nextUrl.pathname.startsWith("/dashboard") ||
     request.nextUrl.pathname.startsWith("/unggah") ||
     request.nextUrl.pathname.startsWith("/langganan")
   ) {
-    if (role !== "ADMIN" && role !== "BENDAHARA") {
+    if (role !== "OWNER" && role !== "ADMIN" && role !== "BENDAHARA") {
       const forbiddenUrl = new URL("/?error=forbidden", request.url);
       return NextResponse.redirect(forbiddenUrl);
     }
   }
 
-  // Rute /pengguna khusus Administrator sistem (ADMIN)
-  if (request.nextUrl.pathname.startsWith("/pengguna")) {
-    if (role !== "ADMIN") {
+  // Rute /pengguna & /pengaturan khusus Administrator sistem (OWNER atau ADMIN)
+  if (
+    request.nextUrl.pathname.startsWith("/pengguna") ||
+    request.nextUrl.pathname.startsWith("/pengaturan")
+  ) {
+    if (role !== "OWNER" && role !== "ADMIN") {
       const forbiddenUrl = new URL("/?error=forbidden", request.url);
       return NextResponse.redirect(forbiddenUrl);
     }
@@ -46,5 +49,7 @@ export const config = {
     "/langganan/:path*",
     "/pengguna",
     "/pengguna/:path*",
+    "/pengaturan",
+    "/pengaturan/:path*",
   ],
 };

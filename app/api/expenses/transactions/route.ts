@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
+import { safeGetServerSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { EXPENSE_CATEGORIES } from "@/lib/expense-categories";
 import {
   parsePeriodParams,
   buildReportRelationFilter,
 } from "@/lib/period-filter";
+import {
+  resolveApiReadWorkspace,
+  getPublicArchiveCutoffDate,
+} from "@/lib/workspace-context";
+import { getWorkspaceEntitlement } from "@/lib/subscription";
 
 export const dynamic = "force-dynamic";
 
@@ -27,9 +33,25 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
 
+    const session = await safeGetServerSession();
+    const wsRes = await resolveApiReadWorkspace(request, session);
+    if (!wsRes.ok) {
+      return NextResponse.json({ error: wsRes.error }, { status: wsRes.status });
+    }
+    const workspaceId = wsRes.workspace.id;
+    const entitlement = await getWorkspaceEntitlement(workspaceId);
+    const archiveCutoff = wsRes.isStaffViewer
+      ? null
+      : getPublicArchiveCutoffDate(entitlement.planLimits.publicArchiveMonths);
+
     // Filter periode waktu (V8)
     const period = parsePeriodParams(searchParams);
-    const reportFilter = buildReportRelationFilter(period);
+    const baseReportFilter = buildReportRelationFilter(period);
+    const reportFilter = {
+      workspaceId,
+      ...(baseReportFilter ?? {}),
+      ...(archiveCutoff ? { reportDate: { gte: archiveCutoff } } : {}),
+    };
 
     // Paginasi
     const limit = Math.min(
@@ -59,12 +81,13 @@ export async function GET(request: NextRequest) {
     }
 
     const whereClause = {
+      workspaceId,
       isVerified: true,
       type: "pengeluaran" as const,
       ...(categoryFilter !== undefined
         ? { category: categoryFilter }
         : {}),
-      ...(reportFilter ? { report: reportFilter } : {}),
+      report: reportFilter,
     };
 
     const transactions = await prisma.transaction.findMany({

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { getActiveOrDefaultWorkspace } from "@/lib/server-workspace";
 import { AppShell } from "@/components/app-shell";
 import { PageShell } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Cari Arsip Laporan",
-  description: "Cari dan telusuri arsip laporan keuangan kas mingguan DKM Masjid Al-Luqman.",
+  description: "Cari dan telusuri arsip laporan keuangan kas mingguan pada Masjid Archive.",
 };
 
 const MONTH_NAMES = [
@@ -84,8 +85,12 @@ export default async function CariLaporanPage({
   const month = valueOf(query.month);
   const sort = valueOf(query.sort) || "terbaru_aktivitas";
 
+  const { workspace } = await getActiveOrDefaultWorkspace();
+  const workspaceId = workspace.id;
+
   // Ambil daftar tahun lengkap secara distinct
   const distinctYears = await prisma.report.findMany({
+    where: { workspaceId },
     select: { year: true },
     distinct: ["year"],
     orderBy: { year: "desc" },
@@ -94,6 +99,7 @@ export default async function CariLaporanPage({
 
   const reports = await prisma.report.findMany({
     where: {
+      workspaceId,
       ...(year ? { year: Number(year) } : {}),
       ...(month ? { month: Number(month) } : {}),
     },

@@ -1,15 +1,40 @@
 import { NextRequest, NextResponse } from "next/server";
+import { safeGetServerSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { generateWeeklyReportPdf } from "@/lib/export-pdf";
+import {
+  resolveApiReadWorkspace,
+  maskDonorNameIfPrivate,
+  getPublicArchiveCutoffDate,
+} from "@/lib/workspace-context";
+import { getWorkspaceEntitlement } from "@/lib/subscription";
+import { toExportProfile } from "@/lib/workspace-profile";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const session = await safeGetServerSession();
+  const wsRes = await resolveApiReadWorkspace(request, session);
+  if (!wsRes.ok) {
+    return NextResponse.json({ error: wsRes.error }, { status: wsRes.status });
+  }
+  const workspaceId = wsRes.workspace.id;
+  const exposeDonorNames =
+    wsRes.isStaffViewer || wsRes.workspace.showDonorNamesPublicly;
+  const entitlement = await getWorkspaceEntitlement(workspaceId);
+  const archiveCutoff = wsRes.isStaffViewer
+    ? null
+    : getPublicArchiveCutoffDate(entitlement.planLimits.publicArchiveMonths);
+
   const { id } = await params;
 
-  const report = await prisma.report.findUnique({
-    where: { id },
+  const report = await prisma.report.findFirst({
+    where: {
+      id,
+      workspaceId,
+      ...(archiveCutoff ? { reportDate: { gte: archiveCutoff } } : {}),
+    },
     include: {
       uploadedBy: {
         select: { name: true },
@@ -17,7 +42,7 @@ export async function GET(
       attachments: {
         include: {
           transactions: {
-            where: { isVerified: true },
+            where: { workspaceId, isVerified: true },
             include: {
               donor: { select: { name: true } },
             },
@@ -44,8 +69,11 @@ export async function GET(
       type: tx.type,
       amount: parseFloat(tx.amount.toString()),
       description: tx.description || "-",
-      donorNameRaw: tx.donorNameRaw,
-      donorNameCanonical: tx.donor?.name ?? null,
+      donorNameRaw: maskDonorNameIfPrivate(tx.donorNameRaw, exposeDonorNames),
+      donorNameCanonical: maskDonorNameIfPrivate(
+        tx.donor?.name ?? null,
+        exposeDonorNames
+      ),
     }))
   );
 
@@ -73,11 +101,14 @@ export async function GET(
     totalIncome,
     totalExpense,
     finalBalance,
+    workspaceProfile: toExportProfile(wsRes.workspace, {
+      showWatermark: entitlement.entitlements.showWatermark,
+    }),
     transactions: verifiedTransactions,
   });
 
   const dateStr = report.reportDate.toISOString().split("T")[0];
-  const filename = `Kas-Masjid-Al-Luqman-${dateStr}.pdf`;
+  const filename = `Kas-${wsRes.workspace.slug}-${dateStr}.pdf`;
 
   return new NextResponse(Buffer.from(pdfBytes), {
     status: 200,

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isStaff } from "@/lib/auth-guard";
+import { requireWorkspaceStaff } from "@/lib/workspace-context";
 import { EXPENSE_CATEGORIES, suggestExpenseCategory } from "@/lib/expense-categories";
 
 const MAX_DESCRIPTION_LENGTH = 500;
@@ -14,23 +14,19 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  // 1. Autentikasi & otorisasi
+  // 1. Autentikasi & otorisasi workspace aktif
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM (Admin atau Bendahara) yang dapat menambahkan transaksi manual" },
-      { status: 403 }
-    );
-  }
+  const { workspaceId, userId } = authRes.context;
 
   const { id: attachmentId } = await params;
 
-  // 2. Validasi attachment exist & extractionStatus = 'done'
-  const attachment = await prisma.attachment.findUnique({
-    where: { id: attachmentId },
+  // 2. Validasi attachment milik workspace aktif & extractionStatus = 'done'
+  const attachment = await prisma.attachment.findFirst({
+    where: { id: attachmentId, workspaceId },
   });
 
   if (!attachment) {
@@ -185,9 +181,10 @@ export async function POST(
     }
   }
 
-  // 4. Simpan transaksi manual
+  // 4. Simpan transaksi manual dengan workspaceId terisolasi
   const transaction = await prisma.transaction.create({
     data: {
+      workspaceId,
       attachmentId,
       reportId: attachment.reportId,
       type: body.type,
@@ -199,7 +196,7 @@ export async function POST(
       paymentMethod: finalPaymentMethod,
       isVerified: false,
       isManual: true,
-      createdById: session.user.id,
+      createdById: userId,
     },
   });
 

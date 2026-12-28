@@ -1,28 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { isStaff } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
+import { requireWorkspaceAdmin } from "@/lib/workspace-context";
 
 /**
  * POST /api/payments/[orderId]/cancel
- * Membatalkan order pembayaran yang masih PENDING (misal user tidak jadi bayar setelah buka Snap).
+ * Membatalkan order pembayaran milik workspace aktif yang masih PENDING.
  */
 export async function POST(
   _request: NextRequest,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceAdmin(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const { workspaceId } = authRes.context;
 
   const { orderId } = await params;
-  const order = await prisma.billingOrder.findUnique({
-    where: { orderId },
+  const order = await prisma.billingOrder.findFirst({
+    where: {
+      orderId,
+      subscription: { workspaceId },
+    },
   });
 
   if (!order) {

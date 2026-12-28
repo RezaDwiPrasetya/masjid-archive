@@ -6,12 +6,13 @@ import { AppShell } from "@/components/app-shell";
 import { prisma } from "@/lib/prisma";
 import { DashboardClient } from "@/components/dashboard-client";
 import { getAvailableYears } from "@/lib/period-filter";
+import { getActiveOrDefaultWorkspace } from "@/lib/server-workspace";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Dashboard Kas DKM | Masjid Archive",
-  description: "Kokpit analitik tren keuangan dan perbendaharaan DKM Masjid Al-Luqman.",
+  description: "Kokpit analitik tren keuangan dan perbendaharaan kas DKM pada Masjid Archive.",
 };
 
 interface DashboardPageProps {
@@ -21,16 +22,20 @@ interface DashboardPageProps {
 export default async function DashboardPage({ searchParams }: DashboardPageProps) {
   const { error } = await searchParams;
   const session = await getServerSession(authOptions);
-  const availableYears = await getAvailableYears();
 
-  // Akses eksklusif khusus staf pengurus DKM (Bendahara & Admin)
+  // Akses eksklusif khusus staf pengurus DKM (Owner, Admin, atau Bendahara)
   if (!isStaff(session)) {
     redirect("/?error=forbidden");
   }
 
+  const { workspace } = await getActiveOrDefaultWorkspace();
+  const workspaceId = workspace.id;
+  const availableYears = await getAvailableYears(workspaceId);
+
   // Ambil laporan terbaru yang memiliki finalBalance terisi untuk KPI Saldo Kas Terkini
   const latestReportWithBalance = await prisma.report.findFirst({
     where: {
+      workspaceId,
       finalBalance: {
         not: null,
       },
@@ -58,6 +63,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   // Ambil laporan terbaru yang menunggu ekstraksi AI atau verifikasi transaksi
   const pendingReportsRaw = await prisma.report.findMany({
     where: {
+      workspaceId,
       OR: [
         { finalBalance: null },
         { attachments: { some: { extractionStatus: { in: ["not_extracted", "processing", "failed"] } } } },

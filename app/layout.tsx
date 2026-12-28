@@ -15,10 +15,10 @@ const outfit = Outfit({
 
 export const metadata: Metadata = {
   title: {
-    default: "Masjid Archive | DKM Masjid Al-Luqman",
+    default: "Masjid Archive | Transparansi Kas & Arsip Digital Masjid",
     template: "Masjid Archive | %s",
   },
-  description: "Sistem Informasi & Arsip Digital Keuangan DKM Masjid Al-Luqman, Subang",
+  description: "Platform SaaS arsip digital, ekstraksi AI buku kas, dan portal transparansi keuangan masjid.",
   icons: {
     icon: [
       { url: "/icon.svg", type: "image/svg+xml" },

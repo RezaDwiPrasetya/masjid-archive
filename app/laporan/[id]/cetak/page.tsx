@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { PrintActionBar } from "@/components/print-action-bar";
+import { getActiveOrDefaultWorkspace } from "@/lib/server-workspace";
+import { toExportProfile } from "@/lib/workspace-profile";
 
 export const dynamic = "force-dynamic";
 
@@ -10,9 +12,11 @@ interface CetakPageProps {
 
 export default async function CetakLaporanMingguanPage({ params }: CetakPageProps) {
   const { id } = await params;
+  const { workspace } = await getActiveOrDefaultWorkspace();
+  const profile = toExportProfile(workspace);
 
-  const report = await prisma.report.findUnique({
-    where: { id },
+  const report = await prisma.report.findFirst({
+    where: { id, workspaceId: workspace.id },
     include: {
       uploadedBy: {
         select: { name: true },
@@ -109,10 +113,10 @@ export default async function CetakLaporanMingguanPage({ params }: CetakPageProp
             </svg>
             <div>
               <h1 className="text-xl sm:text-2xl print:text-base font-black uppercase tracking-wider text-neutral-900">
-                Dewan Kemakmuran Masjid (DKM) Al-Luqman
+                {profile.legalTitle}
               </h1>
               <p className="text-xs sm:text-sm print:text-[11px] font-medium text-neutral-700">
-                Jl. Mayjen Sutoyo, Kelurahan Soklat, Kecamatan Subang, Kabupaten Subang - Jawa Barat
+                {profile.address}
               </p>
             </div>
           </div>
@@ -261,15 +265,15 @@ export default async function CetakLaporanMingguanPage({ params }: CetakPageProp
         {/* LEMBAR PENGESAHAN TANDA TANGAN */}
         <section className="pt-3 print:pt-1 text-xs print:text-[10.5px] print:break-inside-avoid">
           <div className="flex justify-end mb-1.5 print:mb-0.5">
-            <p className="text-neutral-700">Subang, {reportDateFormatted}</p>
+            <p className="text-neutral-700">{profile.city}, {reportDateFormatted}</p>
           </div>
           <div className="grid grid-cols-2 gap-8 text-center pt-1 print:pt-0.5">
             <div>
               <p className="font-semibold text-neutral-700">Mengetahui,</p>
-              <p className="font-bold text-neutral-900">Ketua DKM Al-Luqman</p>
+              <p className="font-bold text-neutral-900">{profile.chairpersonLabel}</p>
               <div className="h-20 sm:h-24 print:h-12" />
               <p className="font-bold underline text-neutral-900">
-                ( .................................................... )
+                {profile.chairpersonName ? `( ${profile.chairpersonName} )` : "( .................................................... )"}
               </p>
             </div>
             <div>

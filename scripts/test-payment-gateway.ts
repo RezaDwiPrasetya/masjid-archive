@@ -20,6 +20,7 @@ import {
   getPlanDefinition,
   computeEffectiveSubscriptionState,
   calculateNextPeriodDates,
+  getWorkspaceEntitlement,
 } from "../lib/subscription";
 import { tryDeterministicPdfParse } from "../lib/parse-pdf-transactions";
 import { processMidtransNotification } from "../lib/billing-service";
@@ -232,8 +233,22 @@ async function main() {
   const user = await prisma.user.findFirst({ select: { id: true } });
   assert.ok(user, "Minimal 1 user harus ada di database");
 
+  const payWsId = `__fixture_pay_ws_${Date.now()}`;
+  const payWs = await prisma.workspace.create({
+    data: {
+      id: payWsId,
+      slug: `fixture-pay-${Date.now()}`,
+      name: "Fixture Payment Workspace",
+      isDemo: true,
+    },
+  });
   const sub = await prisma.subscription.create({
-    data: { workspaceKey: `test-suite-${Date.now()}`, planCode: "STARTER", status: "STARTER" },
+    data: {
+      workspaceId: payWs.id,
+      workspaceKey: `test-suite-${Date.now()}`,
+      planCode: "STARTER",
+      status: "STARTER",
+    },
   });
   const createdOrderIds: string[] = [];
 
@@ -359,6 +374,183 @@ async function main() {
         assert.equal(res.orderStatus, expectedOrder);
       }
     });
+
+    await asyncTest("16. PLAN_CATALOG memuat limit SaaS lengkap (seat, laporan/bln, arsip 3 bln, watermark)", async () => {
+      assert.equal(PLAN_CATALOG.STARTER.maxMembers, 2);
+      assert.equal(PLAN_CATALOG.STARTER.maxReportsPerMonth, 2);
+      assert.equal(PLAN_CATALOG.STARTER.publicArchiveMonths, 3);
+      assert.equal(PLAN_CATALOG.STARTER.showWatermark, true);
+
+      assert.equal(PLAN_CATALOG.PRO_MONTHLY.maxMembers, 5);
+      assert.equal(PLAN_CATALOG.PRO_MONTHLY.maxReportsPerMonth, null);
+      assert.equal(PLAN_CATALOG.PRO_MONTHLY.publicArchiveMonths, null);
+      assert.equal(PLAN_CATALOG.PRO_MONTHLY.showWatermark, false);
+
+      assert.equal(PLAN_CATALOG.PRO_YEARLY.maxMembers, 5);
+      assert.equal(PLAN_CATALOG.PRO_YEARLY.showWatermark, false);
+    });
+
+    await asyncTest("17. Isolasi billing lintas tenant: pelunasan Masjid A tidak mengaktifkan Masjid B", async () => {
+      const wsB = await prisma.workspace.create({
+        data: {
+          slug: `fixture-pay-b-${Date.now()}`,
+          name: "Fixture Pay Tenant B",
+          isDemo: false,
+        },
+      });
+      const subB = await prisma.subscription.create({
+        data: {
+          workspaceId: wsB.id,
+          workspaceKey: `test-b-${Date.now()}`,
+          planCode: "STARTER",
+          status: "STARTER",
+        },
+      });
+      try {
+        const oid = `MA-ISO-${Date.now()}`;
+        await createTestOrder(oid, 49000);
+        const res = await processMidtransNotification({
+          payload: { order_id: oid, status_code: "200", gross_amount: "49000.00", transaction_status: "settlement" },
+          source: "WEBHOOK",
+        });
+        assert.equal(res.outcome, "ACTIVATED");
+
+        const freshA = await prisma.subscription.findUnique({ where: { id: sub.id } });
+        const freshB = await prisma.subscription.findUnique({ where: { id: subB.id } });
+        assert.equal(freshA?.status, "ACTIVE");
+        assert.equal(freshB?.status, "STARTER");
+      } finally {
+        await prisma.subscription.delete({ where: { id: subB.id } }).catch(() => {});
+        await prisma.workspace.delete({ where: { id: wsB.id } }).catch(() => {});
+      }
+    });
+
+    await asyncTest("18. demo-simulate diblokir HTTP 403 saat MIDTRANS_IS_PRODUCTION=true", async () => {
+      const prevProd = process.env.MIDTRANS_IS_PRODUCTION;
+      process.env.MIDTRANS_IS_PRODUCTION = "true";
+      try {
+        const { POST: demoSimPost } = await import("../app/api/subscription/demo-simulate/route");
+        const res = await demoSimPost(
+          new NextRequest("http://localhost:3000/api/subscription/demo-simulate", {
+            method: "POST",
+            body: JSON.stringify({ action: "ACTIVATE_PRO" }),
+          })
+        );
+        assert.equal(res.status, 403);
+      } finally {
+        if (prevProd !== undefined) process.env.MIDTRANS_IS_PRODUCTION = prevProd;
+        else delete process.env.MIDTRANS_IS_PRODUCTION;
+      }
+    });
+
+    await asyncTest("19. Batas laporan/bulan (2/bln) & watermark flag Starter aktif di backend", async () => {
+      const wsCap = await prisma.workspace.create({
+        data: {
+          slug: `fixture-cap-${Date.now()}`,
+          name: "Fixture Cap Starter",
+          isDemo: false,
+        },
+      });
+      const now = new Date();
+      const d1 = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 2));
+      const d2 = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 9));
+      try {
+        await prisma.report.createMany({
+          data: [
+            {
+              workspaceId: wsCap.id,
+              reportDate: d1,
+              year: d1.getUTCFullYear(),
+              month: d1.getUTCMonth() + 1,
+              weekOfMonth: 1,
+              uploadedById: user!.id,
+            },
+            {
+              workspaceId: wsCap.id,
+              reportDate: d2,
+              year: d2.getUTCFullYear(),
+              month: d2.getUTCMonth() + 1,
+              weekOfMonth: 2,
+              uploadedById: user!.id,
+            },
+          ],
+        });
+        const ent = await getWorkspaceEntitlement(wsCap.id, now);
+        assert.equal(ent.planCode, "STARTER");
+        assert.equal(ent.planLimits.reportsThisMonth, 2);
+        assert.equal(ent.planLimits.maxReportsPerMonth, 2);
+        assert.equal(ent.entitlements.canCreateReport, false);
+        assert.equal(ent.entitlements.showWatermark, true);
+      } finally {
+        await prisma.report.deleteMany({ where: { workspaceId: wsCap.id } });
+        await prisma.subscription.deleteMany({ where: { workspaceId: wsCap.id } });
+        await prisma.workspace.delete({ where: { id: wsCap.id } }).catch(() => {});
+      }
+    });
+
+    await asyncTest("20. Ekspor JSON UU PDP & permintaan hapus workspace terisolasi per Owner", async () => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const nextAuthNext = require("next-auth/next");
+      const origGetSession = nextAuthNext.getServerSession;
+      const wsPdp = await prisma.workspace.create({
+        data: {
+          slug: `fixture-pdp-${Date.now()}`,
+          name: "Fixture PDP Workspace",
+          isDemo: false,
+        },
+      });
+      const ownerPdp = await prisma.user.create({
+        data: {
+          name: "Owner PDP",
+          email: `pdp-owner-${Date.now()}@masjid-archive.local`,
+          activeWorkspaceId: wsPdp.id,
+        },
+      });
+      await prisma.workspaceMember.create({
+        data: { workspaceId: wsPdp.id, userId: ownerPdp.id, role: "OWNER" },
+      });
+      nextAuthNext.getServerSession = async () => ({
+        user: { id: ownerPdp.id, email: ownerPdp.email, name: ownerPdp.name, role: "OWNER" },
+      });
+
+      try {
+        const { GET: exportGet } = await import("../app/api/workspaces/current/export/route");
+        const { POST: deleteReqPost } = await import(
+          "../app/api/workspaces/current/deletion-request/route"
+        );
+
+        const expRes = await exportGet();
+        assert.equal(expRes.status, 200);
+        const expJson = await expRes.json();
+        assert.equal(expJson.workspace.id, wsPdp.id);
+        assert.equal(expJson.reports.length, 0);
+
+        const badDel = await deleteReqPost(
+          new NextRequest("http://localhost:3000/api/workspaces/current/deletion-request", {
+            method: "POST",
+            body: JSON.stringify({ confirmationSlug: "salah-slug" }),
+          })
+        );
+        assert.equal(badDel.status, 400);
+
+        const okDel = await deleteReqPost(
+          new NextRequest("http://localhost:3000/api/workspaces/current/deletion-request", {
+            method: "POST",
+            body: JSON.stringify({ confirmationSlug: wsPdp.slug, reason: "Pengujian UU PDP" }),
+          })
+        );
+        assert.equal(okDel.status, 200);
+        const okJson = await okDel.json();
+        assert.equal(okJson.ok, true);
+      } finally {
+        nextAuthNext.getServerSession = origGetSession;
+        await prisma.auditLog.deleteMany({ where: { workspaceId: wsPdp.id } });
+        await prisma.workspaceMember.deleteMany({ where: { workspaceId: wsPdp.id } });
+        await prisma.subscription.deleteMany({ where: { workspaceId: wsPdp.id } });
+        await prisma.workspace.delete({ where: { id: wsPdp.id } });
+        await prisma.user.delete({ where: { id: ownerPdp.id } });
+      }
+    });
   } finally {
     if (createdOrderIds.length > 0) {
       const orders = await prisma.billingOrder.findMany({
@@ -372,11 +564,12 @@ async function main() {
       }
     }
     await prisma.subscription.delete({ where: { id: sub.id } }).catch(() => {});
+    await prisma.workspace.delete({ where: { id: payWs.id } }).catch(() => {});
     await prisma.$disconnect();
   }
 
   console.log(`\n=================================================================`);
-  console.log(`HASIL: ${passed}/15 skenario Payment Gateway & Entitlement LULUS 100%!`);
+  console.log(`HASIL: ${passed}/20 skenario Payment Gateway, Limits & UU PDP LULUS 100%!`);
   console.log(`=================================================================`);
 }
 

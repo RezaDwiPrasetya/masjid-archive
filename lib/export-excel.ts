@@ -1,4 +1,8 @@
 import * as XLSX from "xlsx";
+import {
+  DEFAULT_EXPORT_PROFILE,
+  type WorkspaceExportProfile,
+} from "./workspace-profile";
 
 export interface TransactionExportItem {
   no: number;
@@ -18,6 +22,7 @@ export interface WeeklyReportExportData {
   totalIncome: number;
   totalExpense: number;
   finalBalance: number;
+  workspaceProfile?: WorkspaceExportProfile;
   transactions: {
     transactionDate: Date | null;
     type: string;
@@ -35,6 +40,7 @@ export interface MonthlyReportExportData {
   totalIncome: number;
   totalExpense: number;
   finalBalance: number;
+  workspaceProfile?: WorkspaceExportProfile;
   transactions: {
     transactionDate: Date | null;
     type: string;
@@ -62,6 +68,7 @@ export interface YearlyReportExportData {
   totalIncome: number;
   totalExpense: number;
   finalBalance: number;
+  workspaceProfile?: WorkspaceExportProfile;
   monthSummaries: YearlyMonthSummary[];
   transactions: {
     transactionDate: Date | null;
@@ -92,10 +99,12 @@ export function generateWeeklyReportExcel(data: WeeklyReportExportData): Buffer 
     year: "numeric",
   });
 
+  const profile = data.workspaceProfile ?? DEFAULT_EXPORT_PROFILE;
+
   // Susun baris sheet secara terstruktur
   const wsData: (string | number)[][] = [
-    ["DEWAN KEMAKMURAN MASJID (DKM) AL-LUQMAN"],
-    ["Jl. Mayjen Sutoyo, Kel. Soklat, Kec. Subang, Kab. Subang - Jawa Barat"],
+    [profile.legalTitle],
+    [profile.address],
     ["REKAPITULASI BUKU KAS MINGGUAN"],
     [],
     ["Tanggal Laporan:", formattedDate],
@@ -172,12 +181,16 @@ export function generateWeeklyReportExcel(data: WeeklyReportExportData): Buffer 
   // Pengesahan tanda tangan
   wsData.push([]);
   wsData.push([]);
-  wsData.push(["", "", "", "", "Subang, " + formattedDate]);
+  wsData.push(["", "", "", "", `${profile.city}, ${formattedDate}`]);
   wsData.push(["", "Mengetahui,", "", "", "Petugas Bendahara,"]);
-  wsData.push(["", "Ketua DKM Al-Luqman", "", "", "Bendahara DKM"]);
+  wsData.push(["", profile.chairpersonLabel, "", "", "Bendahara DKM"]);
   wsData.push([]);
   wsData.push([]);
-  wsData.push(["", "( .................................... )", "", "", "( .................................... )"]);
+  wsData.push(["", profile.chairpersonName ? `( ${profile.chairpersonName} )` : "( .................................... )", "", "", "( .................................... )"]);
+  if (profile.showWatermark) {
+    wsData.push([]);
+    wsData.push(["Dikelola dengan Masjid Archive"]);
+  }
 
   const ws = XLSX.utils.aoa_to_sheet(wsData);
 
@@ -206,10 +219,12 @@ export function generateMonthlyReportExcel(data: MonthlyReportExportData): Buffe
   const monthName = MONTH_NAMES[data.month - 1] || `Bulan ${data.month}`;
   const periodTitle = `${monthName} ${data.year}`;
 
+  const profile = data.workspaceProfile ?? DEFAULT_EXPORT_PROFILE;
+
   const wsData: (string | number)[][] = [
-    ["DEWAN KEMAKMURAN MASJID (DKM) AL-LUQMAN"],
-    ["Jl. Mayjen Sutoyo, Kel. Soklat, Kec. Subang, Kab. Subang - Jawa Barat"],
-    [`REKAPITULASI BUKU KAS BULANAN — ${periodTitle.toUpperCase()}`],
+    [profile.legalTitle],
+    [profile.address],
+    [`REKAPITULASI BUKU KAS BULANAN - ${periodTitle.toUpperCase()}`],
     [],
     ["Periode:", periodTitle],
     ["Jumlah Transaksi Terverifikasi:", data.transactions.length],
@@ -289,12 +304,16 @@ export function generateMonthlyReportExcel(data: MonthlyReportExportData): Buffe
   // Pengesahan
   wsData.push([]);
   wsData.push([]);
-  wsData.push(["", "", "", "", `Subang, Akhir ${periodTitle}`]);
+  wsData.push(["", "", "", "", `${profile.city}, Akhir ${periodTitle}`]);
   wsData.push(["", "Mengetahui,", "", "", "Petugas Bendahara,"]);
-  wsData.push(["", "Ketua DKM Al-Luqman", "", "", "Bendahara DKM"]);
+  wsData.push(["", profile.chairpersonLabel, "", "", "Bendahara DKM"]);
   wsData.push([]);
   wsData.push([]);
-  wsData.push(["", "( .................................... )", "", "", "( .................................... )"]);
+  wsData.push(["", profile.chairpersonName ? `( ${profile.chairpersonName} )` : "( .................................... )", "", "", "( .................................... )"]);
+  if (profile.showWatermark) {
+    wsData.push([]);
+    wsData.push(["Dikelola dengan Masjid Archive"]);
+  }
 
   const ws = XLSX.utils.aoa_to_sheet(wsData);
 
@@ -322,10 +341,12 @@ export function generateYearlyReportExcel(data: YearlyReportExportData): Buffer 
   // === SHEET 1: REKAPITULASI 12 BULAN TAHUNAN ===
   const totalReportsCount = data.monthSummaries.reduce((acc, m) => acc + m.reportCount, 0);
 
+  const profile = data.workspaceProfile ?? DEFAULT_EXPORT_PROFILE;
+
   const wsSummaryData: (string | number)[][] = [
-    ["DEWAN KEMAKMURAN MASJID (DKM) AL-LUQMAN"],
-    ["Jl. Mayjen Sutoyo, Kel. Soklat, Kec. Subang, Kab. Subang - Jawa Barat"],
-    [`REKAPITULASI BUKU KAS TAHUNAN — TAHUN ${data.year}`],
+    [profile.legalTitle],
+    [profile.address],
+    [`REKAPITULASI BUKU KAS TAHUNAN - TAHUN ${data.year}`],
     [],
     ["Periode Fiskal:", `Tahun ${data.year} (Januari - Desember)`],
     ["Total Laporan Pekanan:", totalReportsCount],
@@ -369,12 +390,16 @@ export function generateYearlyReportExcel(data: YearlyReportExportData): Buffer 
   // Kolom Tanda Tangan
   wsSummaryData.push([]);
   wsSummaryData.push([]);
-  wsSummaryData.push(["", "", "", "", `Subang, 31 Desember ${data.year}`]);
+  wsSummaryData.push(["", "", "", "", `${profile.city}, 31 Desember ${data.year}`]);
   wsSummaryData.push(["", "Mengetahui,", "", "", "Petugas Bendahara,"]);
-  wsSummaryData.push(["", "Ketua DKM Al-Luqman", "", "", "Bendahara DKM"]);
+  wsSummaryData.push(["", profile.chairpersonLabel, "", "", "Bendahara DKM"]);
   wsSummaryData.push([]);
   wsSummaryData.push([]);
-  wsSummaryData.push(["", "( .................................... )", "", "", "( .................................... )"]);
+  wsSummaryData.push(["", profile.chairpersonName ? `( ${profile.chairpersonName} )` : "( .................................... )", "", "", "( .................................... )"]);
+  if (profile.showWatermark) {
+    wsSummaryData.push([]);
+    wsSummaryData.push(["Dikelola dengan Masjid Archive"]);
+  }
 
   const wsSummary = XLSX.utils.aoa_to_sheet(wsSummaryData);
   wsSummary["!cols"] = [
@@ -390,8 +415,8 @@ export function generateYearlyReportExcel(data: YearlyReportExportData): Buffer 
 
   // === SHEET 2: DAFTAR TRANSAKSI MUTASI TAHUNAN ===
   const wsTxData: (string | number)[][] = [
-    ["DEWAN KEMAKMURAN MASJID (DKM) AL-LUQMAN"],
-    [`MUTASI TRANSAKSI KAS TAHUNAN — TAHUN ${data.year}`],
+    [profile.legalTitle],
+    [`MUTASI TRANSAKSI KAS TAHUNAN - TAHUN ${data.year}`],
     [],
     ["No", "Tanggal", "Bulan", "Jenis", "Donatur / Sumber", "Uraian / Keterangan", "Pemasukan (Rp)", "Pengeluaran (Rp)", "Saldo Berjalan (Rp)"],
   ];

@@ -1,24 +1,20 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { isStaff } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceEntitlement } from "@/lib/subscription";
+import { requireWorkspaceAdmin } from "@/lib/workspace-context";
 
 export async function POST() {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceAdmin(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM yang dapat membatalkan perpanjangan langganan." },
-      { status: 403 }
-    );
-  }
+  const { workspaceId, userId } = authRes.context;
 
   try {
-    const entitlement = await getWorkspaceEntitlement();
+    const entitlement = await getWorkspaceEntitlement(workspaceId);
     if (
       entitlement.effectiveStatus !== "ACTIVE" &&
       entitlement.effectiveStatus !== "PAST_DUE"
@@ -29,13 +25,26 @@ export async function POST() {
       );
     }
 
-    const updated = await prisma.subscription.update({
-      where: { id: entitlement.subscriptionId },
-      data: {
-        status: "CANCELLED",
-        cancelAtPeriodEnd: true,
-        cancelledAt: new Date(),
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const sub = await tx.subscription.update({
+        where: { id: entitlement.subscriptionId },
+        data: {
+          status: "CANCELLED",
+          cancelAtPeriodEnd: true,
+          cancelledAt: new Date(),
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          workspaceId,
+          actorId: userId,
+          action: "SUBSCRIPTION_CANCELLED",
+          entityType: "Subscription",
+          entityId: sub.id,
+          metadata: { accessUntil: sub.currentPeriodEnd?.toISOString() ?? null },
+        },
+      });
+      return sub;
     });
 
     return NextResponse.json({

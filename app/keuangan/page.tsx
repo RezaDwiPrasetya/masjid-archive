@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isStaff } from "@/lib/auth-guard";
 import { getTreasuryBaselineCashBalance } from "@/lib/treasury";
+import { getActiveOrDefaultWorkspace } from "@/lib/server-workspace";
 import { AppShell } from "@/components/app-shell";
 import { PageShell } from "@/components/page-shell";
 import { TreasuryClient } from "@/components/treasury-client";
@@ -18,10 +19,13 @@ export const metadata: Metadata = {
 export default async function KeuanganPage() {
   const session = await getServerSession(authOptions);
   const isStaffUser = isStaff(session);
+  const { workspace } = await getActiveOrDefaultWorkspace();
+  const defaultWorkspaceId = workspace.id;
 
-  // Ambil transaksi terverifikasi
+  // Ambil transaksi terverifikasi milik workspace aktif
   const transactions = await prisma.transaction.findMany({
     where: {
+      workspaceId: defaultWorkspaceId,
       isVerified: true,
     },
     select: {
@@ -45,8 +49,9 @@ export default async function KeuanganPage() {
     },
   });
 
-  // Ambil mutasi internal
+  // Ambil mutasi internal milik workspace aktif
   const transfers = await prisma.treasuryTransfer.findMany({
+    where: { workspaceId: defaultWorkspaceId },
     select: {
       id: true,
       fromAccount: true,
@@ -104,7 +109,7 @@ export default async function KeuanganPage() {
     }
   }
 
-  const baselineCash = await getTreasuryBaselineCashBalance();
+  const baselineCash = await getTreasuryBaselineCashBalance(defaultWorkspaceId);
 
   const cashBalance = baselineCash + cashIn - cashOut + transfersBankToCash - transfersCashToBank;
   const bankBalance = bankIn - bankOut + transfersCashToBank - transfersBankToCash;

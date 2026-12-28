@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { isStaff } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
 import { isMidtransProduction } from "@/lib/midtrans";
 import {
-  DEFAULT_WORKSPACE_KEY,
   GRACE_PERIOD_DAYS,
   getWorkspaceEntitlement,
 } from "@/lib/subscription";
+import { requireWorkspaceAdmin } from "@/lib/workspace-context";
 
 type DemoAction =
   | "ACTIVATE_PRO"
@@ -34,7 +33,7 @@ const VALID_ACTIONS = new Set<DemoAction>([
  * Diblokir total pada environment Production.
  */
 export async function POST(request: NextRequest) {
-  if (isMidtransProduction()) {
+  if (process.env.NODE_ENV === "production" || isMidtransProduction()) {
     return NextResponse.json(
       { error: "Endpoint simulasi demo dinonaktifkan pada environment Production." },
       { status: 403 }
@@ -42,11 +41,17 @@ export async function POST(request: NextRequest) {
   }
 
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceAdmin(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const { workspaceId, isDemo } = authRes.context;
+
+  if (!isDemo) {
+    return NextResponse.json(
+      { error: "Simulasi demo hanya diizinkan pada workspace demo." },
+      { status: 403 }
+    );
   }
 
   let body: { action?: unknown } | null = null;
@@ -64,7 +69,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const entitlement = await getWorkspaceEntitlement();
+  const entitlement = await getWorkspaceEntitlement(workspaceId);
   const now = new Date();
   const day = 86400000;
 
@@ -132,7 +137,7 @@ export async function POST(request: NextRequest) {
   } else if (action === "RESET_STARTER") {
     // Reset createdAt ke waktu sekarang agar kuota percobaan AI kembali 0/4 untuk demo
     await prisma.subscription.update({
-      where: { workspaceKey: DEFAULT_WORKSPACE_KEY },
+      where: { id: entitlement.subscriptionId },
       data: {
         planCode: "STARTER",
         status: "STARTER",
@@ -146,6 +151,6 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  const updated = await getWorkspaceEntitlement();
+  const updated = await getWorkspaceEntitlement(workspaceId);
   return NextResponse.json({ simulated: action, entitlement: updated });
 }

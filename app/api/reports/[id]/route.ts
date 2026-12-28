@@ -2,19 +2,39 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { supabase } from "@/lib/supabase";
 import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { isAdmin, isStaff, canDeleteReport } from "@/lib/auth-guard";
+import { authOptions, safeGetServerSession } from "@/lib/auth";
+import { canDeleteReport } from "@/lib/auth-guard";
+import {
+  resolveApiReadWorkspace,
+  requireWorkspaceStaff,
+  isWorkspaceAdminRole,
+  getPublicArchiveCutoffDate,
+} from "@/lib/workspace-context";
+import { getWorkspaceEntitlement } from "@/lib/subscription";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const session = await getServerSession(authOptions);
-  const staff = isStaff(session);
+  const session = await safeGetServerSession();
+  const wsRes = await resolveApiReadWorkspace(request, session);
+  if (!wsRes.ok) {
+    return NextResponse.json({ error: wsRes.error }, { status: wsRes.status });
+  }
+  const workspaceId = wsRes.workspace.id;
+  const staff = wsRes.isStaffViewer;
+  const entitlement = await getWorkspaceEntitlement(workspaceId);
+  const archiveCutoff = staff
+    ? null
+    : getPublicArchiveCutoffDate(entitlement.planLimits.publicArchiveMonths);
 
-  const report = await prisma.report.findUnique({
-    where: { id },
+  const report = await prisma.report.findFirst({
+    where: {
+      id,
+      workspaceId,
+      ...(archiveCutoff ? { reportDate: { gte: archiveCutoff } } : {}),
+    },
     select: {
       id: true,
       reportDate: true,
@@ -62,15 +82,17 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
+  const { workspaceId, userId, role } = authRes.context;
 
   const { id } = await params;
 
-  // Cari laporan beserta semua attachment-nya dan uploader
-  const report = await prisma.report.findUnique({
-    where: { id },
+  // Cari laporan milik workspace aktif beserta semua attachment-nya dan uploader
+  const report = await prisma.report.findFirst({
+    where: { id, workspaceId },
     select: {
       uploadedById: true,
       attachments: {
@@ -86,29 +108,30 @@ export async function DELETE(
   // Cek apakah ada transaksi yang sudah diverifikasi pada laporan ini
   const verifiedTransactionsCount = await prisma.transaction.count({
     where: {
+      workspaceId,
       reportId: id,
       isVerified: true,
     },
   });
 
-  // Validasi wewenang penghapusan:
-  // 1. Admin memiliki wewenang penuh atas semua laporan.
-  // 2. Bendahara pengunggah (uploader) dapat menghapus laporan buatannya sendiri SELAMA masih draf (0 transaksi terverifikasi).
+  const scopedSession = session
+    ? { ...session, user: { ...session.user, id: userId, role } }
+    : null;
   const isAllowed = canDeleteReport({
-    session,
+    session: scopedSession,
     reportUploadedById: report.uploadedById,
     verifiedTransactionsCount,
   });
 
   if (!isAllowed) {
-    if (!isAdmin(session) && verifiedTransactionsCount > 0) {
+    if (!isWorkspaceAdminRole(role) && verifiedTransactionsCount > 0) {
       return NextResponse.json(
-        { error: "Forbidden: Hanya Administrator yang dapat menghapus laporan yang memiliki transaksi terverifikasi" },
+        { error: "Forbidden: Hanya Owner atau Admin yang dapat menghapus laporan yang memiliki transaksi terverifikasi" },
         { status: 403 }
       );
     }
     return NextResponse.json(
-      { error: "Forbidden: Hanya Administrator atau Bendahara yang dapat menghapus laporan draf ini" },
+      { error: "Forbidden: Hanya Owner, Admin, atau Bendahara yang dapat menghapus laporan draf ini" },
       { status: 403 }
     );
   }
@@ -157,12 +180,22 @@ export async function DELETE(
     }
   }
 
-  // Hapus data DB secara atomik: Transaksi (unverified) dulu, Attachment, baru Report
+  // Hapus data DB secara atomik: Transaksi dulu, Attachment, baru Report + catat AuditLog
   try {
     await prisma.$transaction([
-      prisma.transaction.deleteMany({ where: { reportId: id } }),
-      prisma.attachment.deleteMany({ where: { reportId: id } }),
+      prisma.transaction.deleteMany({ where: { reportId: id, workspaceId } }),
+      prisma.attachment.deleteMany({ where: { reportId: id, workspaceId } }),
       prisma.report.delete({ where: { id } }),
+      prisma.auditLog.create({
+        data: {
+          workspaceId,
+          actorId: userId,
+          action: "REPORT_DELETED",
+          entityType: "Report",
+          entityId: id,
+          metadata: { verifiedTransactionsCount, force },
+        },
+      }),
     ]);
   } catch (dbError) {
     console.error("[Delete] Gagal hapus data DB:", dbError);

@@ -12,15 +12,20 @@ export type DonorMatchingResult = {
 };
 
 /**
- * Logika pencocokan donatur (fuzzy matching & normalisasi).
+ * Logika pencocokan donatur (fuzzy matching & normalisasi) terisolasi per workspaceId.
  * Digunakan bersama oleh:
  * - POST /api/transactions/:id/confirm
  * - PATCH /api/transactions/:id/donor
  */
 export async function matchAndAssignDonor(
+  workspaceId: string,
   txType: string,
   rawInput: string | null | undefined
 ): Promise<DonorMatchingResult> {
+  if (!workspaceId) {
+    throw new Error("workspaceId wajib diisi pada matchAndAssignDonor.");
+  }
+
   let donorId: string | null = null;
   let finalDonorNameRaw: string | null = null;
   let matchingResult: {
@@ -50,7 +55,12 @@ export async function matchAndAssignDonor(
       };
     } else {
       const existingDonor = await prisma.donor.findUnique({
-        where: { normalizedName: normalized },
+        where: {
+          workspaceId_normalizedName: {
+            workspaceId,
+            normalizedName: normalized,
+          },
+        },
       });
 
       if (existingDonor) {
@@ -63,6 +73,7 @@ export async function matchAndAssignDonor(
         try {
           const newDonor = await prisma.donor.create({
             data: {
+              workspaceId,
               name: trimmedRaw, // Nama asli sebelum normalisasi sebagai nama canonical
               normalizedName: normalized,
             },
@@ -85,7 +96,12 @@ export async function matchAndAssignDonor(
 
           if (isP2002) {
             const fallbackDonor = await prisma.donor.findUnique({
-              where: { normalizedName: normalized },
+              where: {
+                workspaceId_normalizedName: {
+                  workspaceId,
+                  normalizedName: normalized,
+                },
+              },
             });
             if (fallbackDonor) {
               donorId = fallbackDonor.id;

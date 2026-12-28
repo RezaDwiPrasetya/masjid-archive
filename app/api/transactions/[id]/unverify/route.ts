@@ -2,31 +2,25 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isStaff } from "@/lib/auth-guard";
+import { requireWorkspaceStaff } from "@/lib/workspace-context";
 
 // POST /api/transactions/:id/unverify
-// Mengembalikan transaksi dari status isVerified = true ke isVerified = false (Menunggu Verifikasi).
-// Menyetel verifiedById = null dan verifiedAt = null.
-// Transaksi tidak dihapus, melainkan dikembalikan ke status antrean verifikasi agar bisa dikoreksi/dihapus.
+// Mengembalikan transaksi milik workspace aktif ke status antrean verifikasi.
 export async function POST(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM (Admin atau Bendahara) yang dapat membatalkan verifikasi transaksi" },
-      { status: 403 }
-    );
-  }
+  const { workspaceId } = authRes.context;
 
   const { id } = await params;
 
-  const transaction = await prisma.transaction.findUnique({
-    where: { id },
+  const transaction = await prisma.transaction.findFirst({
+    where: { id, workspaceId },
   });
 
   if (!transaction) {

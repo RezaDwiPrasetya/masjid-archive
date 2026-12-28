@@ -20,12 +20,19 @@ export interface TreasurySummary {
 }
 
 /**
- * Menghitung saldo baseline kas fisik dari laporan kas terverifikasi terakhir.
+ * Menghitung saldo baseline kas fisik dari laporan kas terverifikasi terakhir milik workspaceId.
  * Saldo kas fisik riil = Baseline Saldo Awal + Total Pemasukan Tunai - Total Pengeluaran Tunai + Net Mutasi Internal.
  */
-export async function getTreasuryBaselineCashBalance(): Promise<number> {
+export async function getTreasuryBaselineCashBalance(
+  workspaceId: string
+): Promise<number> {
+  if (!workspaceId) {
+    throw new Error("workspaceId wajib diisi pada getTreasuryBaselineCashBalance.");
+  }
+
   const latestReportWithBalance = await prisma.report.findFirst({
     where: {
+      workspaceId,
       finalBalance: {
         not: null,
       },
@@ -49,10 +56,12 @@ export async function getTreasuryBaselineCashBalance(): Promise<number> {
   // Hitung akumulasi kas tunai sampai tanggal laporan terakhir tersebut
   const cashInAgg = await prisma.transaction.aggregate({
     where: {
+      workspaceId,
       isVerified: true,
       type: "pemasukan",
       paymentMethod: { notIn: ["TRANSFER", "QRIS"] },
       report: {
+        workspaceId,
         reportDate: { lte: latestReportWithBalance.reportDate },
       },
     },
@@ -63,10 +72,12 @@ export async function getTreasuryBaselineCashBalance(): Promise<number> {
 
   const cashOutAgg = await prisma.transaction.aggregate({
     where: {
+      workspaceId,
       isVerified: true,
       type: "pengeluaran",
       paymentMethod: { notIn: ["TRANSFER", "QRIS"] },
       report: {
+        workspaceId,
         reportDate: { lte: latestReportWithBalance.reportDate },
       },
     },

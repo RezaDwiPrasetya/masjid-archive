@@ -3,23 +3,27 @@ import { prisma } from "@/lib/prisma";
 import { ExpensesClient, ExpenseCategoryBreakdown } from "@/components/expenses-client";
 import { EXPENSE_CATEGORIES } from "@/lib/expense-categories";
 import { getAvailableYears } from "@/lib/period-filter";
+import { getActiveOrDefaultWorkspace } from "@/lib/server-workspace";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Rekap Pengeluaran",
   description:
-    "Transparansi alokasi penggunaan dana kas masjid per kategori pengeluaran terverifikasi DKM Masjid Al-Luqman.",
+    "Transparansi alokasi penggunaan dana kas masjid per kategori pengeluaran terverifikasi.",
 };
 
 export default async function ExpensesPage() {
+  const { workspace } = await getActiveOrDefaultWorkspace();
+  const workspaceId = workspace.id;
   const whereVerifiedExpenses = {
+    workspaceId,
     isVerified: true,
     type: "pengeluaran" as const,
   };
 
   // Ambil daftar tahun yang tersedia dari database
-  const availableYears = await getAvailableYears();
+  const availableYears = await getAvailableYears(workspaceId);
 
   // 1. Agregat total pengeluaran
   const totalAgg = await prisma.transaction.aggregate({

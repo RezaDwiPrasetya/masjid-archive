@@ -12,6 +12,7 @@ import { AppShell } from "@/components/app-shell";
 import { PageShell } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
 import { prisma } from "@/lib/prisma";
+import { getActiveOrDefaultWorkspace } from "@/lib/server-workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -21,12 +22,13 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const donor = await prisma.donor.findUnique({
-    where: { id },
+  const { workspace } = await getActiveOrDefaultWorkspace();
+  const donor = await prisma.donor.findFirst({
+    where: { id, workspaceId: workspace.id },
     select: { name: true },
   });
   return {
-    title: donor ? `Profil Donatur — ${donor.name}` : "Profil Donatur",
+    title: donor ? `Profil Donatur: ${donor.name}` : "Profil Donatur",
   };
 }
 
@@ -45,13 +47,15 @@ export default async function DonorDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  const { workspace } = await getActiveOrDefaultWorkspace();
 
-  // Query data donatur dan riwayat transaksi terverifikasi (strictly preserved)
-  const donor = await prisma.donor.findUnique({
-    where: { id },
+  // Query data donatur dan riwayat transaksi terverifikasi terisolasi per workspaceId
+  const donor = await prisma.donor.findFirst({
+    where: { id, workspaceId: workspace.id },
     include: {
       transactions: {
         where: {
+          workspaceId: workspace.id,
           isVerified: true,
           type: "pemasukan",
         },
@@ -136,7 +140,7 @@ export default async function DonorDetailPage({
                   {donor.name}
                 </h1>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Profil donatur tercatat dalam buku kas DKM Masjid Al-Luqman
+                  Profil donatur tercatat dalam buku kas DKM {workspace.name}
                 </p>
               </div>
             </div>
@@ -169,7 +173,7 @@ export default async function DonorDetailPage({
               </div>
             </div>
           </div>
-          {/* Riwayat Transaksi — Format Buku Besar */}
+          {/* Riwayat Transaksi - Format Buku Besar */}
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 border-b border-slate-200 pb-3">
               <div className="flex items-center gap-2">

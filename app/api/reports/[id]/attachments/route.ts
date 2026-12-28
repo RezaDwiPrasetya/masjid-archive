@@ -3,30 +3,26 @@ import { prisma } from "@/lib/prisma";
 import { supabase } from "@/lib/supabase";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { isStaff } from "@/lib/auth-guard";
 import { validateUploadFiles, buildSafeStoragePath } from "@/lib/file-validation";
 import { getWorkspaceEntitlement } from "@/lib/subscription";
+import { requireWorkspaceStaff } from "@/lib/workspace-context";
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authRes = await requireWorkspaceStaff(session);
+  if (!authRes.ok) {
+    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
   }
-  if (!isStaff(session)) {
-    return NextResponse.json(
-      { error: "Forbidden: Hanya pengurus DKM (Admin atau Bendahara) yang dapat menambah lampiran" },
-      { status: 403 }
-    );
-  }
+  const { workspaceId } = authRes.context;
 
   const { id } = await params;
 
-  // Pastikan laporan eksis
-  const report = await prisma.report.findUnique({
-    where: { id },
+  // Pastikan laporan eksis dan milik workspace aktif
+  const report = await prisma.report.findFirst({
+    where: { id, workspaceId },
   });
 
   if (!report) {
@@ -41,9 +37,9 @@ export async function POST(
     return NextResponse.json({ error: validation.error }, { status: validation.status });
   }
 
-  // Cek kuota storage paket (Starter 50 MB vs Pro 10 GB)
+  // Cek kuota storage paket per workspaceId
   const incomingBytes = validation.validatedFiles.reduce((acc, f) => acc + f.file.size, 0);
-  const entitlement = await getWorkspaceEntitlement();
+  const entitlement = await getWorkspaceEntitlement(workspaceId);
   if (entitlement.storageQuota.usedBytes + incomingBytes > entitlement.storageQuota.limitBytes) {
     return NextResponse.json(
       {
@@ -63,7 +59,10 @@ export async function POST(
   try {
     uploadResults = await Promise.all(
       validation.validatedFiles.map(async (item) => {
-        const { storagePath } = buildSafeStoragePath(`reports/${folderId}`, item.file.name);
+        const { storagePath } = buildSafeStoragePath(
+          `workspaces/${workspaceId}/reports/${folderId}`,
+          item.file.name
+        );
 
         const buffer = Buffer.from(await item.file.arrayBuffer());
         const { error: uploadError } = await supabase.storage
@@ -103,6 +102,7 @@ export async function POST(
   try {
     await prisma.attachment.createMany({
       data: uploadResults.map((result) => ({
+        workspaceId,
         reportId:         id,
         fileUrl:          result.publicUrl,
         fileType:         result.fileType,

@@ -2,6 +2,7 @@ import { AppShell } from "@/components/app-shell";
 import { prisma } from "@/lib/prisma";
 import { DonorsClient } from "@/components/donors-client";
 import { getAvailableYears } from "@/lib/period-filter";
+import { getActiveOrDefaultWorkspace } from "@/lib/server-workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -11,16 +12,20 @@ export const metadata = {
 };
 
 export default async function DonorsPage() {
+  const { workspace } = await getActiveOrDefaultWorkspace();
+  const workspaceId = workspace.id;
   // Ambil daftar tahun yang tersedia di database
-  const availableYears = await getAvailableYears();
+  const availableYears = await getAvailableYears(workspaceId);
 
   // 1. Agregasi donasi per donatur terdaftar (hanya transaksi terverifikasi & pemasukan)
   const donorsWithVerifiedTransactions = await prisma.donor.findMany({
+    where: { workspaceId },
     select: {
       id: true,
       name: true,
       transactions: {
         where: {
+          workspaceId,
           isVerified: true,
           type: "pemasukan",
         },
@@ -55,6 +60,7 @@ export default async function DonorsPage() {
   // 2. Agregasi donasi anonim (donorId = null, isVerified = true, type = "pemasukan")
   const anonymousAgg = await prisma.transaction.aggregate({
     where: {
+      workspaceId,
       isVerified: true,
       type: "pemasukan",
       donorId: null,
