@@ -14,6 +14,7 @@ import {
   Sparkles,
   XCircle,
 } from "lucide-react";
+import { LandingNavbar } from "@/components/landing/landing-navbar";
 
 interface SaasLandingPageProps {
   demoSlug: string;
@@ -140,57 +141,8 @@ export function SaasLandingPage({
 
   return (
     <div className="min-h-screen bg-[#f8faf6] text-[#111a14] font-sans overflow-x-clip">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 bg-[#f8faf6]/95 backdrop-blur-md border-b border-[#d0dbd2]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-2.5 shrink-0">
-            <Image
-              src="/favicon.svg"
-              alt="Logo Masjid Archive"
-              width={36}
-              height={36}
-              priority
-              className="h-9 w-9"
-            />
-            <span className="text-base font-extrabold tracking-tight text-[#111a14]">
-              Masjid<span className="text-[#0e3824]">Archive</span>
-            </span>
-          </Link>
-
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#404c44]">
-            <a href="#perbandingan" className="hover:text-[#0e3824] transition-colors">
-              Perbandingan
-            </a>
-            <a href="#cara-kerja" className="hover:text-[#0e3824] transition-colors">
-              Cara Kerja
-            </a>
-            <a href="#harga" className="hover:text-[#0e3824] transition-colors">
-              Harga
-            </a>
-            <a href="#studi-kasus" className="hover:text-[#0e3824] transition-colors">
-              Studi Kasus
-            </a>
-            <a href="#faq" className="hover:text-[#0e3824] transition-colors">
-              FAQ
-            </a>
-          </nav>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            <Link
-              href={isAuthenticated ? "/dashboard" : "/login"}
-              className="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold text-[#0e3824] hover:bg-[#edf2eb] transition-colors"
-            >
-              {isAuthenticated ? "Dashboard" : "Masuk"}
-            </Link>
-            <Link
-              href="/daftar"
-              className="px-4 py-2 rounded-xl bg-[#0e3824] hover:bg-[#1b4d36] text-white text-xs sm:text-sm font-bold transition-colors"
-            >
-              Coba Gratis
-            </Link>
-          </div>
-        </div>
-      </header>
+      {/* Top Navbar with active underline & ScrollSpy */}
+      <LandingNavbar isAuthenticated={isAuthenticated} />
 
       <main>
         {/* Hero Section with subtle ledger-paper grid atmosphere */}
@@ -444,7 +396,7 @@ export function SaasLandingPage({
         </section>
 
         {/* Before vs After Comparison */}
-        <section id="perbandingan" className="bg-white border-b border-[#d0dbd2] py-16 sm:py-20">
+        <section id="perbandingan" className="scroll-mt-16 bg-white border-b border-[#d0dbd2] py-16 sm:py-20">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
             <div className="max-w-2xl space-y-2">
               <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#111a14]">
@@ -510,7 +462,7 @@ export function SaasLandingPage({
         </section>
 
         {/* 3-Step Sequence */}
-        <section id="cara-kerja" className="bg-[#f8faf6] border-b border-[#d0dbd2] py-16 sm:py-20">
+        <section id="cara-kerja" className="scroll-mt-16 bg-[#f8faf6] border-b border-[#d0dbd2] py-16 sm:py-20">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
             <div className="max-w-2xl space-y-2">
               <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#111a14]">
@@ -565,7 +517,7 @@ export function SaasLandingPage({
         </section>
 
         {/* Pricing Section (Strictly 2 Tiers: Starter vs Pro DKM) */}
-        <section id="harga" className="bg-white py-16 sm:py-24">
+        <section id="harga" className="scroll-mt-16 bg-white py-16 sm:py-24">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
             <div className="max-w-2xl space-y-2">
               <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#111a14]">
@@ -682,7 +634,7 @@ export function SaasLandingPage({
         </section>
 
         {/* Real Case Study */}
-        <section id="studi-kasus" className="border-y border-[#d0dbd2] bg-[#edf2eb] py-16 sm:py-20">
+        <section id="studi-kasus" className="scroll-mt-16 border-y border-[#d0dbd2] bg-[#edf2eb] py-16 sm:py-20">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="rounded-3xl bg-[#0e3824] text-white p-7 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
               <div className="lg:col-span-6 space-y-5">
@@ -759,7 +711,7 @@ export function SaasLandingPage({
         </section>
 
         {/* FAQ (Balanced 2-column desktop layout) */}
-        <section id="faq" className="bg-[#f8faf6] py-16 sm:py-20">
+        <section id="faq" className="scroll-mt-16 bg-[#f8faf6] py-16 sm:py-20">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
             <div className="lg:col-span-4 space-y-4">
               <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#111a14]">
