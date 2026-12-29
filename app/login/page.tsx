@@ -9,12 +9,9 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  HeartHandshake,
   KeyRound,
   Loader2,
-  LogIn,
   Mail,
-  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,9 +27,7 @@ function LoginContent() {
 
   const [mode, setMode] = useState<"google" | "otp">(initialMode);
   const [email, setEmail] = useState(initialEmail);
-  const [otpStep, setOtpStep] = useState<"request" | "verify">(
-    initialEmail && initialMode === "otp" ? "request" : "request"
-  );
+  const [otpStep, setOtpStep] = useState<"request" | "verify">("request");
   const [code, setCode] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -129,43 +124,30 @@ function LoginContent() {
   };
 
   return (
-    <main className="min-h-screen bg-[#f8faf6] flex flex-col items-center justify-center px-4 py-10 sm:py-16 font-sans">
-      <div className="w-full max-w-md space-y-6">
-        <div className="flex flex-col items-center text-center space-y-2">
-          <Link href="/" className="flex items-center gap-2.5 group">
+    <main className="min-h-screen bg-[#f8faf6] flex flex-col items-center justify-center px-4 py-10 font-sans">
+      <div className="w-full max-w-[380px] space-y-6">
+        <div className="flex justify-center">
+          <Link href="/" className="inline-flex items-center gap-2.5">
             <Image
               src="/favicon.svg"
               alt="Logo Masjid Archive"
-              width={44}
-              height={44}
+              width={36}
+              height={36}
               priority
-              className="h-11 w-11 shrink-0"
+              className="h-9 w-9 shrink-0"
             />
-            <div className="text-left">
-              <div className="text-lg font-extrabold tracking-tight text-[#111a14] leading-tight">
-                Masjid Archive
-              </div>
-              <div className="text-xs text-[#404c44]">
-                Masuk Pengurus DKM
-              </div>
-            </div>
+            <span className="text-lg font-extrabold tracking-tight text-[#111a14]">
+              Masjid<span className="text-[#0e3824]">Archive</span>
+            </span>
           </Link>
         </div>
 
-        <div className="rounded-3xl border border-[#d0dbd2] bg-white p-7 sm:p-8 shadow-xs space-y-6">
-          <div className="text-center space-y-2">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#edf2eb] text-[#0e3824] border border-[#d0dbd2]">
-              <ShieldCheck className="h-7 w-7" />
-            </div>
-            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#111a14]">
-              Masuk ke Ruang Pengurus
-            </h1>
-            <p className="text-xs sm:text-sm text-[#404c44] leading-relaxed">
-              Pilih akun Google atau kode OTP lewat email. Sesi bertahan 30 hari agar Anda tidak perlu masuk ulang setiap Jumat.
-            </p>
-          </div>
+        <div className="rounded-3xl border border-[#d0dbd2] bg-white p-7 shadow-xs space-y-5">
+          <h1 className="text-center text-xl font-extrabold tracking-tight text-[#111a14]">
+            Masuk
+          </h1>
 
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#edf2eb] p-1 border border-[#d0dbd2]">
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#edf2eb] p-1 border border-[#d0dbd2]">
             <button
               type="button"
               onClick={() => {
@@ -214,24 +196,24 @@ function LoginContent() {
           )}
 
           {mode === "google" ? (
-            <div className="space-y-4">
-              <Button
-                size="lg"
-                className="w-full rounded-xl gap-2 font-bold text-sm bg-[#0e3824] hover:bg-[#1b4d36] text-white h-11 cursor-pointer"
-                onClick={() => signIn("google", { callbackUrl: googleCallback })}
-              >
-                <LogIn className="h-4 w-4" />
-                <span>Lanjutkan dengan Google</span>
-              </Button>
-              <p className="text-[11px] text-center text-[#404c44]">
-                Tidak memakai Gmail? Pilih tab <strong>Email OTP</strong> di atas untuk masuk dengan alamat email apa saja.
-              </p>
-            </div>
+            <Button
+              size="lg"
+              className="w-full rounded-xl gap-2.5 font-bold text-sm bg-[#0e3824] hover:bg-[#1b4d36] text-white h-11 cursor-pointer"
+              onClick={() => signIn("google", { callbackUrl: googleCallback })}
+            >
+              <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M21.35 11.1h-9.18v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"
+                />
+              </svg>
+              <span>Lanjutkan dengan Google</span>
+            </Button>
           ) : otpStep === "request" ? (
-            <form onSubmit={handleRequestOtp} className="space-y-4">
+            <form onSubmit={handleRequestOtp} className="space-y-3.5">
               <div className="space-y-1.5">
                 <label htmlFor="otp-email" className="text-xs font-semibold text-[#111a14] block">
-                  Alamat email pengurus
+                  Email
                 </label>
                 <div className="relative">
                   <Mail size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#404c44]" />
@@ -241,7 +223,7 @@ function LoginContent() {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="bendahara@masjid-anda.id"
+                    placeholder="nama@email.com"
                     className="pl-10 h-11 rounded-xl border-[#d0dbd2]"
                   />
                 </div>
@@ -252,7 +234,7 @@ function LoginContent() {
                 className="w-full h-11 rounded-xl bg-[#0e3824] hover:bg-[#1b4d36] text-white font-bold text-sm gap-2 cursor-pointer"
               >
                 {isSending ? <Loader2 size={16} className="animate-spin" /> : <Mail size={16} />}
-                <span>{isSending ? "Mengirim kode..." : "Kirim Kode OTP"}</span>
+                <span>{isSending ? "Mengirim..." : "Kirim Kode OTP"}</span>
               </Button>
               <button
                 type="button"
@@ -261,14 +243,14 @@ function LoginContent() {
                 }}
                 className="w-full text-xs font-semibold text-[#0e3824] hover:underline cursor-pointer"
               >
-                Sudah punya kode 6 digit? Masukkan di sini
+                Sudah punya kode?
               </button>
             </form>
           ) : (
-            <form onSubmit={handleVerifyOtp} className="space-y-4">
+            <form onSubmit={handleVerifyOtp} className="space-y-3.5">
               <div className="space-y-1.5">
                 <label htmlFor="otp-email-readonly" className="text-xs font-semibold text-[#111a14] block">
-                  Email tujuan
+                  Email
                 </label>
                 <Input
                   id="otp-email-readonly"
@@ -281,7 +263,7 @@ function LoginContent() {
               </div>
               <div className="space-y-1.5">
                 <label htmlFor="otp-code" className="text-xs font-semibold text-[#111a14] block">
-                  Kode OTP 6 digit
+                  Kode OTP
                 </label>
                 <div className="relative">
                   <KeyRound size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#404c44]" />
@@ -320,18 +302,12 @@ function LoginContent() {
             </form>
           )}
 
-          <div className="pt-4 border-t border-[#edf2eb] space-y-2.5 text-center">
-            <p className="text-xs text-[#404c44]">
-              Belum mendaftarkan masjid Anda?{" "}
-              <Link href="/daftar" className="font-bold text-[#0e3824] hover:underline">
-                Daftar gratis di sini
-              </Link>
-            </p>
-            <div className="flex items-center justify-center gap-2 text-[11px] text-[#404c44]">
-              <HeartHandshake className="h-3.5 w-3.5 text-[#0e3824] shrink-0" />
-              <span>Jemaah dapat membaca laporan masjid tanpa perlu masuk.</span>
-            </div>
-          </div>
+          <p className="pt-4 border-t border-[#edf2eb] text-center text-xs text-[#404c44]">
+            Belum punya masjid?{" "}
+            <Link href="/daftar" className="font-bold text-[#0e3824] hover:underline">
+              Daftar gratis
+            </Link>
+          </p>
         </div>
 
         <div className="text-center">
