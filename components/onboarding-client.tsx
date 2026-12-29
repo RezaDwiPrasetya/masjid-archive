@@ -3,7 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { signIn } from "next-auth/react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -12,14 +11,11 @@ import {
   ExternalLink,
   Globe,
   Loader2,
-  LogIn,
-  Mail,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 interface OnboardingClientProps {
-  authenticated: boolean;
   userName?: string | null;
   userEmail?: string | null;
 }
@@ -36,7 +32,6 @@ function slugifyName(value: string): string {
 }
 
 export function OnboardingClient({
-  authenticated,
   userName,
   userEmail,
 }: OnboardingClientProps) {
@@ -161,39 +156,6 @@ export function OnboardingClient({
                 <ExternalLink size={14} />
               </Link>
             </div>
-          </div>
-        ) : !authenticated ? (
-          <div className="rounded-3xl bg-white border border-[#d0dbd2] p-7 sm:p-8 shadow-xs space-y-6">
-            <div className="rounded-2xl bg-[#0e3824] text-white p-6 space-y-2">
-              <h1 className="text-2xl font-extrabold tracking-tight">
-                Mulai Transparansi Kas dalam 5 Menit
-              </h1>
-              <p className="text-sm text-[#c2eed0] leading-relaxed">
-                Masuk terlebih dahulu agar sistem dapat menetapkan akun Anda sebagai Owner masjid yang baru didaftarkan.
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              <Button
-                size="lg"
-                className="w-full h-11 rounded-xl bg-[#0e3824] hover:bg-[#1b4d36] text-white font-bold text-sm gap-2 cursor-pointer"
-                onClick={() => signIn("google", { callbackUrl: "/daftar" })}
-              >
-                <LogIn size={16} />
-                <span>Daftar dengan Google</span>
-              </Button>
-              <Link
-                href="/login?mode=otp&callbackUrl=/daftar"
-                className="w-full inline-flex items-center justify-center gap-2 h-11 rounded-xl border border-[#d0dbd2] bg-white hover:bg-[#edf2eb] text-[#111a14] font-semibold text-sm transition-colors"
-              >
-                <Mail size={16} className="text-[#0e3824]" />
-                <span>Daftar dengan Email OTP</span>
-              </Link>
-            </div>
-
-            <p className="text-xs text-center text-[#404c44]">
-              Paket Starter gratis tanpa kartu kredit: 2 pengurus, 4 kali ekstraksi AI, dan portal publik siap bagikan.
-            </p>
           </div>
         ) : (
           <form

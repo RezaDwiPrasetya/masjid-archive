@@ -31,20 +31,28 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const target = request.nextUrl.searchParams.get("callbackUrl");
+  const rawTarget = request.nextUrl.searchParams.get("callbackUrl");
+  const target =
+    rawTarget &&
+    rawTarget.startsWith("/") &&
+    !rawTarget.startsWith("//") &&
+    !rawTarget.startsWith("/login") &&
+    !rawTarget.startsWith("/auth/post-login")
+      ? rawTarget
+      : null;
 
   if (target && target.startsWith("/superadmin") && isSuperAdmin) {
     return NextResponse.redirect(new URL(target, request.url));
   }
 
+  // Pengguna baru yang datang dari alur daftar masjid atau undangan pengurus diarahkan langsung ke tujuan tersebut
+  if (target && (target === "/daftar" || target.startsWith("/undang/"))) {
+    return NextResponse.redirect(new URL(target, request.url));
+  }
+
   // Jika pengguna adalah staf DKM (Bendahara / Admin / Owner), bawa langsung ke dashboard atau tujuan spesifik
   if (isUserStaff) {
-    if (
-      target &&
-      target !== "/" &&
-      !target.startsWith("/login") &&
-      !target.startsWith("/auth/post-login")
-    ) {
+    if (target && target !== "/") {
       return NextResponse.redirect(new URL(target, request.url));
     }
     return NextResponse.redirect(new URL("/dashboard", request.url));

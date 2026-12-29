@@ -1,4 +1,5 @@
 import { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { OnboardingClient } from "@/components/onboarding-client";
@@ -14,11 +15,14 @@ export const metadata: Metadata = {
 export default async function DaftarPage() {
   const session = await getServerSession(authOptions);
 
+  if (!session?.user?.id) {
+    redirect("/login?callbackUrl=/daftar");
+  }
+
   return (
     <OnboardingClient
-      authenticated={Boolean(session?.user?.id)}
-      userName={session?.user?.name}
-      userEmail={session?.user?.email}
+      userName={session.user.name}
+      userEmail={session.user.email}
     />
   );
 }

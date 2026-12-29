@@ -8,7 +8,6 @@ import Image from "next/image";
 import {
   AlertCircle,
   ArrowLeft,
-  ArrowRight,
   CheckCircle2,
   KeyRound,
   Loader2,
@@ -80,9 +79,14 @@ function LoginContent() {
   } | null>(null);
 
   const safeCallback =
-    callbackUrl && callbackUrl.startsWith("/") && !callbackUrl.startsWith("/login")
+    callbackUrl &&
+    callbackUrl.startsWith("/") &&
+    !callbackUrl.startsWith("//") &&
+    !callbackUrl.startsWith("/login")
       ? callbackUrl
       : null;
+
+  const isRegisterIntent = safeCallback === "/daftar";
 
   useEffect(() => {
     if (status === "authenticated" && session) {
@@ -231,14 +235,10 @@ function LoginContent() {
                   />
                 </Link>
 
-                <div className="space-y-1">
-                  <h1 className="text-[22px] sm:text-[24px] font-extrabold tracking-tight text-[#111a14] leading-snug">
-                    Masuk ke <span className="text-[#0e3824]">MasjidArchive</span>
-                  </h1>
-                  <p className="text-sm text-[#4f5c54]">
-                    Selamat datang kembali! <span aria-hidden="true">👋</span>
-                  </p>
-                </div>
+                <h1 className="text-[22px] sm:text-[24px] font-extrabold tracking-tight text-[#111a14] leading-snug">
+                  {isRegisterIntent ? "Daftar ke" : "Masuk ke"}{" "}
+                  <span className="text-[#0e3824]">MasjidArchive</span>
+                </h1>
               </div>
 
               {/* Tab Pill: Akun Google vs Email OTP */}
@@ -404,16 +404,11 @@ function LoginContent() {
                 <span className="h-px flex-1 bg-[#e3e9e4]" />
               </div>
 
-              {/* Ajakan Daftar */}
-              <div className="rounded-2xl bg-[#f1f4f2] py-3.5 px-4 text-center text-[13.5px] text-[#4f5c54]">
-                Belum punya akun?{" "}
-                <Link
-                  href="/daftar"
-                  className="inline-flex items-center gap-1 font-bold text-[#0e3824] hover:underline"
-                >
-                  <span>Daftar gratis</span>
-                  <ArrowRight size={14} />
-                </Link>
+              {/* Keterangan alur satu pintu */}
+              <div className="rounded-2xl bg-[#f1f4f2] py-3 px-4 text-center text-[13px] text-[#4f5c54]">
+                {isRegisterIntent
+                  ? "Lanjut isi profil masjid setelah masuk."
+                  : "Akun baru otomatis dibuat saat pertama masuk."}
               </div>
 
               {/* Lencana Keamanan */}
