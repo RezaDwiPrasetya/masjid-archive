@@ -42,6 +42,7 @@ export function OnboardingClient({
   const [address, setAddress] = React.useState("");
   const [chairpersonName, setChairpersonName] = React.useState(userName ?? "");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [isOpeningDashboard, setIsOpeningDashboard] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [created, setCreated] = React.useState<{
     name: string;
@@ -77,12 +78,34 @@ export function OnboardingClient({
         setError(json.error || "Gagal mendaftarkan masjid. Periksa kembali isian Anda.");
         return;
       }
+      // Segarkan cookie JWT NextAuth via GET /api/auth/session agar role OWNER & workspaceId baru langsung terbaca proxy.ts
+      try {
+        await fetch("/api/auth/session", {
+          cache: "no-store",
+          credentials: "same-origin",
+        });
+      } catch {
+        // Akan dicoba ulang saat menekan Buka Dashboard Pengurus
+      }
       setCreated(json.workspace);
     } catch {
       setError("Terjadi gangguan koneksi. Silakan coba lagi.");
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleOpenDashboard = async () => {
+    setIsOpeningDashboard(true);
+    try {
+      await fetch("/api/auth/session", {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+    } catch {
+      // Tetap lanjutkan navigasi setelah percobaan refresh
+    }
+    window.location.href = "/dashboard";
   };
 
   return (
@@ -140,12 +163,12 @@ export function OnboardingClient({
             </div>
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
               <Button
-                className="h-11 px-6 rounded-xl bg-[#0e3824] hover:bg-[#1b4d36] text-white font-bold text-sm cursor-pointer"
-                onClick={() => {
-                  window.location.href = "/dashboard";
-                }}
+                disabled={isOpeningDashboard}
+                className="h-11 px-6 rounded-xl bg-[#0e3824] hover:bg-[#1b4d36] text-white font-bold text-sm gap-2 cursor-pointer"
+                onClick={handleOpenDashboard}
               >
-                Buka Dashboard Pengurus
+                {isOpeningDashboard && <Loader2 size={16} className="animate-spin" />}
+                <span>{isOpeningDashboard ? "Menyiapkan Dashboard..." : "Buka Dashboard Pengurus"}</span>
               </Button>
               <Link
                 href={created.portalPath}

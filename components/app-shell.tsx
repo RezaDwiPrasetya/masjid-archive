@@ -360,6 +360,15 @@ export function AppShell({
         body: JSON.stringify({ workspaceId }),
       });
       if (res.ok) {
+        // Segarkan cookie JWT via GET /api/auth/session agar role & activeWorkspaceId terbaru langsung terbaca proxy.ts
+        try {
+          await fetch("/api/auth/session", {
+            cache: "no-store",
+            credentials: "same-origin",
+          });
+        } catch {
+          // Lanjutkan reload dashboard
+        }
         window.location.href = "/dashboard";
       } else {
         setIsSwitchingWorkspace(false);

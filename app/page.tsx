@@ -15,15 +15,17 @@ export const metadata = {
 };
 
 interface HomePageProps {
-  searchParams?: Promise<{ view?: string }>;
+  searchParams?: Promise<{ view?: string; error?: string }>;
 }
 
 export default async function HomePage({ searchParams }: HomePageProps = {}) {
   const session = await getServerSession(authOptions);
   const resolved = searchParams ? await searchParams : undefined;
   const isPublicPreview = resolved?.view === "public";
+  const isForbiddenRedirect = resolved?.error === "forbidden";
 
-  if (isStaff(session) && !isPublicPreview) {
+  // Hindari redirect loop bila proxy mengarahkan ke /?error=forbidden karena cookie JWT lama belum sinkron
+  if (isStaff(session) && !isPublicPreview && !isForbiddenRedirect) {
     redirect("/dashboard");
   }
 

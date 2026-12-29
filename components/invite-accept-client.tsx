@@ -52,6 +52,15 @@ export function InviteAcceptClient({
         setError(json.error || "Gagal menerima undangan.");
         return;
       }
+      // Segarkan cookie JWT NextAuth via GET /api/auth/session agar role pengurus baru langsung terbaca proxy.ts
+      try {
+        await fetch("/api/auth/session", {
+          cache: "no-store",
+          credentials: "same-origin",
+        });
+      } catch {
+        // Lanjutkan navigasi bila refresh sesi sementara gagal
+      }
       window.location.href = "/dashboard";
     } catch {
       setError("Terjadi gangguan koneksi. Silakan coba lagi.");
